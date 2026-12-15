@@ -23,13 +23,19 @@ def require_ffmpeg() -> None:
 
 
 def _run(cmd: list[str], timeout: int = 180) -> subprocess.CompletedProcess:
+    # Never interpret uploaded playlists or let FFmpeg follow network references.
+    if "-i" in cmd:
+        index = cmd.index("-i")
+    else:
+        index = len(cmd) - 1
+    cmd = cmd[:index] + ["-protocol_whitelist", "file,pipe", "-format_whitelist",
+                         "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,wav"] + cmd[index:]
     try:
         return subprocess.run(cmd, capture_output=True, timeout=timeout, check=True)
     except subprocess.TimeoutExpired:
         raise ReelError("processing_timeout", f"{cmd[0]} took longer than {timeout}s.") from None
-    except subprocess.CalledProcessError as exc:
-        tail = exc.stderr.decode(errors="replace").strip().splitlines()[-3:]
-        raise ReelError("bad_file", f"{cmd[0]} could not process the video: {' '.join(tail)[:300]}") from None
+    except subprocess.CalledProcessError:
+        raise ReelError("bad_file", f"{cmd[0]} could not process this video.") from None
 
 
 def _fps(rate: str | None) -> float | None:

@@ -83,9 +83,17 @@ export async function analyseOnBackend(url: string, transcribe: boolean): Promis
   const id = 1;
   let rpc: any;
   try {
-    const res = await fetch(endpoint, {
+    const target = new URL(endpoint);
+    if (target.protocol !== "https:" &&
+        !(target.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(target.hostname))) {
+      return { ok: false, message: "The analyser requires HTTPS outside loopback." };
+    }
+    const token = process.env.REEL_ANALYZER_TOKEN;
+    const res = await fetch(target, {
+      redirect: "error",
       method: "POST",
       headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
         "MCP-Protocol-Version": "2025-06-18",
@@ -102,9 +110,8 @@ export async function analyseOnBackend(url: string, transcribe: boolean): Promis
       return { ok: false, message: `The reel analyser returned HTTP ${res.status}. Try again shortly.` };
     }
     rpc = parseRpc(await res.text(), id);
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    return { ok: false, message: `Could not reach the reel analyser: ${reason}` };
+  } catch {
+    return { ok: false, message: "Could not reach the reel analyser." };
   }
   if (rpc.error) {
     return { ok: false, message: `Reel analyser error: ${rpc.error.message ?? "unknown"}` };

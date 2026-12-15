@@ -44,7 +44,11 @@ class Settings:
     max_video_mb: int = 150
     max_duration_s: int = 300
     max_upload_mb: int = 200
-    max_concurrent_jobs: int = 2
+    max_concurrent_jobs: int = 1
+    deadline_s: int = 210
+    requests_per_minute: int = 60
+    hosted: bool = False
+    with_ui: bool = False
     # --- access methods
     public_fetch: bool = True                # anonymous download of PUBLIC reels (yt-dlp, no login)
     meta_access_token: str | None = None     # Meta Graph token enabling official oEmbed metadata
@@ -76,14 +80,18 @@ def load_settings() -> Settings:
         port=int(e("REEL_PORT") or e("PORT") or "8000"),  # PORT: set by Vercel, Render, Cloud Run, ...
         mcp_path="/" + path.strip("/"),
         auth_token=e("REEL_AUTH_TOKEN") or None,
-        allowed_hosts=_split("REEL_ALLOWED_HOSTS"),
+        allowed_hosts=_split("REEL_ALLOWED_HOSTS") or ([e("SPACE_HOST")] if e("SPACE_HOST") else []),
         data_dir=Path(e("REEL_DATA_DIR", "data")).expanduser().resolve(),
         cache_ttl_s=int(e("REEL_CACHE_TTL_S", "3600")),
         upload_ttl_s=int(e("REEL_UPLOAD_TTL_S", str(24 * 3600))),
         max_video_mb=int(e("REEL_MAX_VIDEO_MB", "150")),
         max_duration_s=int(e("REEL_MAX_DURATION_S", "300")),
         max_upload_mb=int(e("REEL_MAX_UPLOAD_MB", "200")),
-        max_concurrent_jobs=int(e("REEL_MAX_CONCURRENT_JOBS", "2")),
+        max_concurrent_jobs=int(e("REEL_MAX_CONCURRENT_JOBS", "1")),
+        deadline_s=int(e("REEL_DEADLINE_S", "210")),
+        requests_per_minute=int(e("REEL_REQUESTS_PER_MINUTE", "60")),
+        hosted=_bool("REEL_HOSTED", bool(e("SPACE_ID") or e("VERCEL"))),
+        with_ui=_bool("REEL_WITH_UI", False),
         public_fetch=_bool("REEL_PUBLIC_FETCH", True),
         meta_access_token=e("REEL_META_ACCESS_TOKEN") or None,
         graph_version=e("REEL_GRAPH_VERSION", "v23.0"),

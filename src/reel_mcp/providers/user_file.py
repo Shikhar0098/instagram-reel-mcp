@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import secrets
 from pathlib import Path
 
@@ -19,9 +18,8 @@ def new_upload_path(filename: str, settings: Settings) -> Path:
     if ext not in ALLOWED_EXTENSIONS:
         raise ReelError("bad_file", f"Unsupported file type '{ext or '?'}'. Allowed: "
                         + ", ".join(sorted(ALLOWED_EXTENSIONS)))
-    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(filename).stem).strip("-")[:40] or "video"
     settings.inbox_dir.mkdir(parents=True, exist_ok=True)
-    return settings.inbox_dir / f"{secrets.token_hex(4)}-{stem}{ext}"
+    return settings.inbox_dir / f"{secrets.token_hex(16)}{ext}"
 
 
 def list_inbox(settings: Settings) -> list[str]:
@@ -41,9 +39,7 @@ def resolve_user_file(name: str, settings: Settings) -> ReelMedia:
         raise ReelError("bad_file", "video_file must be a bare file name from the inbox / upload "
                         "response, not a path.")
     if not candidate.is_file():
-        available = list_inbox(settings)
-        raise ReelError("file_not_found", f"No uploaded video named '{name}'.",
-                        "Available: " + (", ".join(available) if available else "none, upload one first"))
+        raise ReelError("file_not_found", "Upload unavailable or expired.")
     if candidate.suffix.lower() not in ALLOWED_EXTENSIONS:
         raise ReelError("bad_file", f"Unsupported file type '{candidate.suffix}'.")
     return ReelMedia(candidate, "user_file", {"file_name": name})
