@@ -111,8 +111,9 @@ def extract_frame(path: Path, t: float, out: Path, width: int = 512) -> Path:
 
 def decode_gray(path: Path, fps: float, width: int = 96, height: int = 54, max_seconds: float = 300) -> np.ndarray:
     """Decode to an (N, height, width) uint8 array of grayscale frames at a constant `fps`."""
+    # Keep low luma values stable across scaler versions at the junction of two fades.
     out = _run(["ffmpeg", "-v", "error", "-t", str(max_seconds), "-i", str(path), "-an",
-                "-vf", f"fps={fps},scale={width}:{height},format=gray",
+                "-vf", f"fps={fps},scale={width}:{height}:flags=bicubic+accurate_rnd,format=gray",
                 "-f", "rawvideo", "-pix_fmt", "gray", "-"], timeout=300)
     frame_bytes = width * height
     n = len(out.stdout) // frame_bytes

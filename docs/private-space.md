@@ -41,8 +41,8 @@ before relying on an MCP integration. Disable request header and path logging in
 
 | Variable | Image default | Purpose |
 |---|---|---|
-| REEL_ALLOWED_HOSTS | SPACE_HOST when available | Comma-separated hostnames without scheme. Set the exact Space hostname if necessary. Wildcards are rejected. |
-| REEL_VIEW_DOMAIN | HTTPS origin from SPACE_HOST | Set to the dedicated view origin if using another host. |
+| REEL_ALLOWED_HOSTS | HF_SPACE_HOST or legacy SPACE_HOST when available | Comma-separated hostnames without scheme. Set the exact Space hostname if necessary. Wildcards are rejected. |
+| REEL_VIEW_DOMAIN | First Space host as HTTPS origin | Set to the dedicated view origin if using another host. |
 | REEL_MCP_PATH | /mcp | Keep default for the root browser page. Custom paths serve the form at the endpoint plus /upload. |
 | REEL_PUBLIC_FETCH | 1 | Set 0 for upload-only video access. Leave optional REEL_META_ACCESS_TOKEN unset unless official metadata is required. |
 | REEL_WHISPER_MODEL / REEL_WHISPER_DEVICE / REEL_WHISPER_COMPUTE_TYPE | base / cpu / int8 | Local transcription settings. |

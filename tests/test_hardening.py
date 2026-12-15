@@ -94,3 +94,20 @@ def test_private_gateway_header(tmp_path):
         assert httpx.post(base + "/mcp/upload", headers=headers).status_code == 400
         headers["X-Reel-Token"] = "incorrect"
         assert httpx.post(base + "/mcp/upload", headers=headers).status_code == 401
+
+
+@pytest.mark.parametrize("name", ["HF_SPACE_HOST", "SPACE_HOST"])
+def test_space_host_list_and_auth(name, monkeypatch, tmp_path):
+    from reel_mcp.config import load_settings
+
+    monkeypatch.chdir(tmp_path)
+    for key in ("REEL_ALLOWED_HOSTS", "HF_SPACE_HOST", "SPACE_HOST", "REEL_AUTH_TOKEN", "REEL_HOSTED"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(name, "owner-reel.hf.space, reel.example.org")
+    settings = load_settings()
+    assert settings.allowed_hosts == ["owner-reel.hf.space", "reel.example.org"]
+    assert settings.hosted
+    with pytest.raises(ValueError, match="REEL_AUTH_TOKEN"):
+        create_app(settings)
+    monkeypatch.setenv("REEL_ALLOWED_HOSTS", "private.example.org")
+    assert load_settings().allowed_hosts == ["private.example.org"]

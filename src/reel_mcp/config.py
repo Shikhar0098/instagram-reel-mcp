@@ -75,12 +75,13 @@ def load_settings() -> Settings:
     _load_dotenv(Path(".env"))
     e = os.environ.get
     path = e("REEL_MCP_PATH", "/mcp")
+    space_hosts = _split("HF_SPACE_HOST") or _split("SPACE_HOST")
     return Settings(
         host=e("REEL_HOST", "127.0.0.1"),
         port=int(e("REEL_PORT") or e("PORT") or "8000"),  # PORT: set by Vercel, Render, Cloud Run, ...
         mcp_path="/" + path.strip("/"),
         auth_token=e("REEL_AUTH_TOKEN") or None,
-        allowed_hosts=_split("REEL_ALLOWED_HOSTS") or ([e("SPACE_HOST")] if e("SPACE_HOST") else []),
+        allowed_hosts=_split("REEL_ALLOWED_HOSTS") or space_hosts,
         data_dir=Path(e("REEL_DATA_DIR", "data")).expanduser().resolve(),
         cache_ttl_s=int(e("REEL_CACHE_TTL_S", "3600")),
         upload_ttl_s=int(e("REEL_UPLOAD_TTL_S", str(24 * 3600))),
@@ -90,7 +91,7 @@ def load_settings() -> Settings:
         max_concurrent_jobs=int(e("REEL_MAX_CONCURRENT_JOBS", "1")),
         deadline_s=int(e("REEL_DEADLINE_S", "210")),
         requests_per_minute=int(e("REEL_REQUESTS_PER_MINUTE", "60")),
-        hosted=_bool("REEL_HOSTED", bool(e("SPACE_ID") or e("VERCEL"))),
+        hosted=_bool("REEL_HOSTED", bool(space_hosts or e("HF_SPACE_ID") or e("SPACE_ID") or e("VERCEL"))),
         with_ui=_bool("REEL_WITH_UI", False),
         public_fetch=_bool("REEL_PUBLIC_FETCH", True),
         meta_access_token=e("REEL_META_ACCESS_TOKEN") or None,

@@ -83,8 +83,9 @@ class Hosting:
                        "REEL_ANALYZER_TOKEN": s.auth_token}
                 if os.getenv("REEL_VIEW_DOMAIN"):
                     env["REEL_VIEW_DOMAIN"] = os.environ["REEL_VIEW_DOMAIN"]
-                elif os.getenv("SPACE_HOST"):
-                    env["REEL_VIEW_DOMAIN"] = "https://" + os.environ["SPACE_HOST"]
+                elif os.getenv("HF_SPACE_HOST") or os.getenv("SPACE_HOST"):
+                    hosts = os.getenv("HF_SPACE_HOST") or os.environ["SPACE_HOST"]
+                    env["REEL_VIEW_DOMAIN"] = "https://" + hosts.split(",")[0].strip()
                 node = await asyncio.create_subprocess_exec(
                     "node", "private.mjs", cwd=Path("ui"), env=env,
                     stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
