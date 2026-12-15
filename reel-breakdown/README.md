@@ -16,22 +16,12 @@ JSON-RPC (see [backend.ts](backend.ts)), so this server stays a light Node app.
 ## Run locally
 
 ```bash
-npm install
-echo 'REEL_ANALYZER_URL=https://<analyser-host>/mcp/<secret>' > .env
+npm ci
+echo 'REEL_ANALYZER_URL=https://<analyser-host>/mcp' > .env
 npm run dev          # MCP endpoint at http://localhost:3000/mcp, Inspector at /mcp/inspector
 ```
 
-`REEL_ANALYZER_URL` is the analyser's full MCP URL, including its secret path. It stays on the server and is
-never sent to the view.
-
-## Deploy (Manufact Cloud)
-
-```bash
-npx -y mcp-use@latest deploy --no-github -y --env-file .env
-```
-
-The managed upload never includes `.env*` files. The variable is stored as a server environment variable.
-Manage it later with `npx mcp-use servers env set <server> REEL_ANALYZER_URL=...`.
-
-The deployed MCP endpoint has no authentication. Add OAuth (`mcp-use/oauth/*`) before sharing it widely,
-because every call runs through the analyser.
+Use `REEL_ANALYZER_URL` for the server-side endpoint and `REEL_ANALYZER_TOKEN` for its bearer
+credential. Use HTTPS except on loopback. Never expose a standalone development server with
+a backend credential. For hosted use, run the [private container](../docs/private-space.md).
+It starts the Node server on loopback and authenticates callers before forwarding requests.

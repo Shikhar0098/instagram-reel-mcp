@@ -29,15 +29,21 @@ def parse_reel_url(raw: str) -> ReelRef:
     raw = (raw or "").strip()
     if "://" not in raw:
         raw = "https://" + raw  # tolerate "instagram.com/reel/..." pasted without a scheme
-    parts = urlsplit(raw)
     bad = ReelError(
         "invalid_url",
         "Expected a link like https://www.instagram.com/reel/<shortcode>/ "
         "(profile, story and highlight links are not supported).",
     )
+    if len(raw) > 2048 or any(ord(c) < 32 for c in raw) or "\\" in raw:
+        raise bad
+    try:
+        parts = urlsplit(raw)
+        port = parts.port
+    except ValueError:
+        raise bad from None
     if parts.scheme not in ("http", "https") or (parts.hostname or "").lower() not in _HOSTS:
         raise bad
-    if parts.username or parts.password or parts.port:
+    if parts.username is not None or port is not None or parts.netloc.endswith(":"):
         raise bad
     m = _PATH.match(parts.path)
     if not m:

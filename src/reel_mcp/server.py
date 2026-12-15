@@ -10,7 +10,6 @@ import logging
 from typing import Annotated
 
 import anyio
-import anyio.from_thread
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
@@ -24,7 +23,8 @@ from .config import Settings
 from .errors import ReelError
 from .providers.base import purge_older_than
 from .providers.user_file import new_upload_path
-from .sources import resolve_media
+from .worker import execute
+from .hosting import Hosting, proxy_view, validate
 
 log = logging.getLogger("reel_mcp")
 
@@ -62,24 +62,6 @@ def build_server(settings: Settings) -> MCPServer:
     mcp = MCPServer("instagram-reels", instructions=INSTRUCTIONS)
     jobs = asyncio.Semaphore(settings.max_concurrent_jobs)
 
-    async def run_job(ctx: Context | None, fn, *args, **kwargs):
-        """Run blocking work in a thread, relaying progress notifications back to the client."""
-
-        def progress(p: float, msg: str) -> None:
-            if ctx is None:
-                return
-            try:
-                anyio.from_thread.run(ctx.report_progress, p, 1.0, msg)
-            except Exception:  # progress is best-effort
-                pass
-
-        async with jobs:
-            return await anyio.to_thread.run_sync(lambda: fn(*args, progress=progress, **kwargs))
-
-    def _resolve(url, video_file, progress):
-        progress(0.02, "Retrieving video")
-        return resolve_media(url, video_file, settings)
-
     @mcp.tool(
         title="Inspect Instagram Reel",
         annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True),
@@ -90,16 +72,11 @@ def build_server(settings: Settings) -> MCPServer:
         poster frame. Private or login-walled reels are refused. If retrieval fails, ask the user to upload the
         video and pass video_file instead."""
         try:
-            def work(progress):
-                media = _resolve(url, video_file, progress)
-                progress(0.8, "Probing video")
-                return analysis.inspect(media)
-
-            report, frames = await run_job(ctx, work)
+            report, frames = await execute(settings, jobs, url, video_file)
         except ReelError as err:
             return _error_result(err)
         except Exception:
-            log.exception("inspect_reel failed")
+            log.error("inspect_reel failed")
             return _error_result(ReelError("internal_error", "Unexpected server error; see server logs."))
         content: list = [TextContent(type="text", text=analysis.render_inspect(report, frames))]
         content += [_image(f.jpeg) for f in frames]
@@ -125,16 +102,15 @@ def build_server(settings: Settings) -> MCPServer:
         the visuals, editing, animation and transitions. Private or login-walled reels are refused; use
         video_file with an uploaded copy instead."""
         try:
-            def work(progress):
-                media = _resolve(url, video_file, progress)
-                return analysis.analyse(media, settings, max_frames=max_frames, frame_width=frame_width,
-                                        transcribe=transcribe, include_frames=include_frames, progress=progress)
-
-            report, frames = await run_job(ctx, work)
+            if ctx is not None:
+                await ctx.report_progress(0, 1.0, "Retrieving and analysing video")
+            report, frames = await execute(
+                settings, jobs, url, video_file, max_frames=max_frames, frame_width=frame_width,
+                transcribe=transcribe, include_frames=include_frames)
         except ReelError as err:
             return _error_result(err)
         except Exception:
-            log.exception("analyse_reel failed")
+            log.error("analyse_reel failed")
             return _error_result(ReelError("internal_error", "Unexpected server error; see server logs."))
         content: list = [TextContent(type="text", text=analysis.render_analysis(report))]
         total = len(frames)
@@ -154,12 +130,27 @@ def build_server(settings: Settings) -> MCPServer:
     @mcp.custom_route(upload_path(settings), methods=["GET", "POST"])
     async def upload_page(request: Request) -> Response:
         if request.method == "GET":
-            return HTMLResponse(_UPLOAD_PAGE.replace("{{TOKEN_FIELD}}", _TOKEN_FIELD if settings.auth_token else ""))
-        return await _receive_upload(request, request.headers.get("x-filename") or request.query_params.get("filename"))
+            return HTMLResponse(
+                _UPLOAD_PAGE.replace("{{TOKEN_FIELD}}", _TOKEN_FIELD if settings.auth_token else ""),
+                headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+                         "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; "
+                         "style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'"})
+        return await timed_upload(request, request.headers.get("x-filename") or request.query_params.get("filename"))
 
     @mcp.custom_route(upload_path(settings) + "/{filename}", methods=["PUT", "POST"])
     async def upload_named(request: Request) -> Response:
-        return await _receive_upload(request, request.path_params["filename"])
+        return await timed_upload(request, request.path_params["filename"])
+
+    uploads = asyncio.Semaphore(1)
+
+    async def timed_upload(request, filename):
+        async def receive():
+            async with uploads:
+                return await _receive_upload(request, filename)
+        try:
+            return await asyncio.wait_for(receive(), settings.deadline_s)
+        except asyncio.TimeoutError:
+            return JSONResponse({"error": "upload_timeout"}, status_code=408)
 
     async def _receive_upload(request: Request, filename: str | None) -> Response:
         purge_older_than(settings.inbox_dir, settings.upload_ttl_s)
@@ -169,7 +160,8 @@ def build_server(settings: Settings) -> MCPServer:
             return JSONResponse(err.to_dict(), status_code=400)
         limit, size = settings.max_upload_mb * 1024 * 1024, 0
         try:
-            with dest.open("wb") as fh:
+            partial = dest.with_suffix(".part")
+            with partial.open("xb") as fh:
                 async for chunk in request.stream():
                     size += len(chunk)
                     if size > limit:
@@ -177,20 +169,26 @@ def build_server(settings: Settings) -> MCPServer:
                     fh.write(chunk)
             if size == 0:
                 raise ReelError("bad_file", "Empty upload. Send the video as the raw request body.")
-            await anyio.to_thread.run_sync(mx.probe, dest)  # rejects non-videos
+            await anyio.to_thread.run_sync(mx.probe, partial)  # rejects non-videos
         except ReelError as err:
-            dest.unlink(missing_ok=True)
+            partial.unlink(missing_ok=True)
             return JSONResponse(err.to_dict(), status_code=413 if err.code == "too_large" else 400)
         except BaseException:  # client went away mid-upload, etc.: never leave partial files
-            dest.unlink(missing_ok=True)
+            partial.unlink(missing_ok=True)
             raise
-        log.info("upload saved: %s (%.1f MB)", dest.name, size / 1_048_576)
+        partial.replace(dest)
         return JSONResponse({
             "video_file": dest.name,
             "size_mb": round(size / 1_048_576, 2),
             "expires_in_hours": round(settings.upload_ttl_s / 3600, 1),
             "next_step": f"Ask your assistant to run analyse_reel with video_file=\"{dest.name}\".",
         })
+
+    if settings.with_ui:
+        mcp.custom_route("/app/mcp", methods=["POST"])(proxy_view)
+
+    if settings.mcp_path == "/mcp":
+        mcp.custom_route("/", methods=["GET"])(upload_page)
 
     return mcp
 
@@ -205,7 +203,11 @@ class BearerAuth:
         if scope["type"] != "http" or (scope["method"], scope["path"]) in self.open \
                 or scope["method"] == "OPTIONS":
             return await self.app(scope, receive, send)
-        auth = dict(scope["headers"]).get(b"authorization", b"")
+        headers = dict(scope["headers"])
+        # A private Space may need Authorization for its own gateway.
+        if hmac.compare_digest(headers.get(b"x-reel-token", b""), self.token):
+            return await self.app(scope, receive, send)
+        auth = headers.get(b"authorization", b"")
         if auth.startswith(b"Bearer ") and hmac.compare_digest(auth[7:].strip(), self.token):
             return await self.app(scope, receive, send)
         await JSONResponse({"error": "unauthorized", "message": "Missing or wrong bearer token."},
@@ -226,6 +228,7 @@ def _transport_security(settings: Settings) -> TransportSecuritySettings | None:
 
 
 def create_app(settings: Settings):
+    validate(settings)
     mcp = build_server(settings)
     app = mcp.streamable_http_app(
         streamable_http_path=settings.mcp_path,
@@ -235,7 +238,8 @@ def create_app(settings: Settings):
     )
     if settings.auth_token:
         app.add_middleware(BearerAuth, token=settings.auth_token,
-                           open_paths={("GET", "/healthz"), ("GET", upload_path(settings))})
+                           open_paths={("GET", "/healthz"), ("GET", "/"), ("GET", upload_path(settings))})
+    app.add_middleware(Hosting, settings=settings)
     return app
 
 
@@ -253,24 +257,59 @@ button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10
 pre{white-space:pre-wrap;background:var(--bg);padding:12px;border-radius:8px;border:1px solid var(--line)}
 </style></head><body><main>
 <h1>Upload a reel video</h1>
-<p>Fallback for reels this server can't fetch (for example, Instagram blocked anonymous access).
-Upload your own copy, then give the returned name to your assistant.</p>
-<label>Video file <input id="file" type="file" accept="video/*"></label>
+<p>Choose a file or enter a public Instagram Reel link. Files take priority.</p>
 {{TOKEN_FIELD}}
-<button id="go">Upload</button>
-<pre id="out" hidden></pre>
+<label>Public Reel URL <input id="url" type="url" placeholder="https://www.instagram.com/reel/…"></label>
+<label>Video file <input id="file" type="file" accept="video/*"></label>
+<label><input style="display:inline;width:auto" id="speech" type="checkbox" checked> Transcribe speech</label>
+<button id="analyse">Analyse</button> <button id="go">Upload only</button>
+<pre id="out" aria-live="polite" style="overflow-wrap:anywhere" hidden></pre>
+<div id="frames"></div>
 </main><script>
-document.getElementById('go').onclick = async () => {
-  const f = document.getElementById('file').files[0], out = document.getElementById('out');
-  if (!f) return;
-  out.hidden = false; out.textContent = 'Uploading ' + f.name + '...';
-  const headers = {'X-Filename': f.name};
-  const t = document.getElementById('token');
-  if (t && t.value) headers['Authorization'] = 'Bearer ' + t.value;
+const el = id => document.getElementById(id);
+const endpoint = location.pathname === '/' ? '/mcp' : location.pathname.slice(0, -7);
+async function run(onlyUpload) {
+  const file = el('file').files[0], out = el('out');
+  const headers = {}, token = el('token')?.value;
+  if (token) headers['X-Reel-Token'] = token;
+  el('frames').replaceChildren();
+  out.hidden = false;
+  el('go').disabled = el('analyse').disabled = true;
   try {
-    const r = await fetch('upload', {method: 'POST', headers, body: f});
-    const j = await r.json();
-    out.textContent = r.ok ? 'Uploaded. ' + j.next_step : 'Failed: ' + (j.message || r.status);
-  } catch (e) { out.textContent = 'Failed: ' + e; }
-};
+    const args = {transcribe: el('speech').checked};
+    if (file) {
+      out.textContent = 'Uploading…';
+      const res = await fetch(endpoint + '/upload', {method:'POST', body:file, redirect:'error',
+        headers:{...headers, 'X-Filename':'upload.' + file.name.split('.').pop()}});
+      const data = await res.json();
+      if (!res.ok) throw Error(data.message || data.error);
+      if (onlyUpload) { out.textContent = data.next_step; return; }
+      args.video_file = data.video_file;
+    } else {
+      if (onlyUpload || !el('url').value) throw Error('Choose a file or enter a Reel URL.');
+      args.url = el('url').value;
+    }
+    out.textContent = 'Analysing…';
+    const res = await fetch(endpoint, {method:'POST', redirect:'error',
+      headers:{...headers, 'Content-Type':'application/json', Accept:'application/json, text/event-stream'},
+      body:JSON.stringify({jsonrpc:'2.0', id:1, method:'tools/call',
+        params:{name:'analyse_reel', arguments:args}})});
+    const text = await res.text();
+    if (!res.ok) throw Error('Request failed (' + res.status + '). Check your token or try again later.');
+    const payload = text.split('\\n').find(line => line.startsWith('data:') && line.includes('"result"'));
+    const rpc = JSON.parse(payload ? payload.slice(5) : text);
+    if (!rpc.result) throw Error('Analysis unavailable.');
+    out.textContent = rpc.result.content[0].text;
+    for (const block of rpc.result.content.filter(b => b.type === 'image')) {
+      const img = document.createElement('img');
+      img.width = 128;
+      img.alt = 'Extracted frame';
+      img.src = 'data:image/jpeg;base64,' + block.data;
+      el('frames').append(img);
+    }
+  } catch (error) { out.textContent = error.message; }
+  finally { el('go').disabled = el('analyse').disabled = false; }
+}
+el('go').onclick = () => run(true);
+el('analyse').onclick = () => run(false);
 </script></body></html>"""

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+import subprocess
 import shutil
 import sys
 from dataclasses import replace
@@ -17,16 +19,20 @@ def _serve(args) -> None:
 
     from .server import create_app
 
+    os.umask(0o077)
     settings = load_settings()
     if args.host:
         settings = replace(settings, host=args.host)
     if args.port:
         settings = replace(settings, port=args.port)
-    if settings.host not in ("127.0.0.1", "localhost", "::1") and not settings.auth_token:
-        logging.warning("Listening on %s without REEL_AUTH_TOKEN: anyone who can reach this port can use it.",
-                        settings.host)
-    logging.info("MCP endpoint: http://%s:%s%s", settings.host, settings.port, settings.mcp_path)
-    uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_level="info")
+    app = create_app(settings)
+    if settings.with_ui:
+        # Populate the disk cache once. Workers load from it without contacting the Hub.
+        subprocess.run([sys.executable, "-m", "reel_mcp", "warmup"], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
+        os.environ["HF_HUB_OFFLINE"] = "1"
+    logging.info("Starting Reel MCP on port %d", settings.port)
+    uvicorn.run(app, access_log=False, proxy_headers=False, lifespan="on", host=settings.host, port=settings.port, log_level="info")
 
 
 def _doctor(args) -> int:
@@ -72,6 +78,9 @@ def _warmup(args) -> int:
 
 def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    # HTTP request logs can contain endpoint paths, signed model URLs or Meta query tokens.
+    for name in ("httpx", "httpx2", "httpcore", "httpcore2", "huggingface_hub"):
+        logging.getLogger(name).setLevel(logging.CRITICAL)
     parser = argparse.ArgumentParser(prog="reel-mcp", description="Instagram Reel MCP server")
     sub = parser.add_subparsers(dest="command")
     serve = sub.add_parser("serve", help="run the Streamable HTTP server (default)")

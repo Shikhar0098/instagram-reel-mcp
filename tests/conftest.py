@@ -75,14 +75,18 @@ def clips(tmp_path_factory) -> dict[str, Path]:
 
 @pytest.fixture(scope="session")
 def speech_clip(tmp_path_factory, clips) -> Path:
-    """A 2-shot clip with spoken English (macOS `say`); skipped where `say` is missing."""
-    if not shutil.which("say"):
-        pytest.skip("macOS `say` not available for generating speech")
+    """Synthesize the same sentence with macOS say or FFmpeg's optional Flite filter."""
     d = tmp_path_factory.mktemp("speech")
-    aiff = d / "voice.aiff"
-    subprocess.run(["say", "-o", str(aiff), "Welcome to the reel. Today we test the transcription pipeline."],
-                   check=True)
+    text = "Welcome to the reel. Today we test the transcription pipeline."
+    if shutil.which("say"):
+        voice = d / "voice.aiff"
+        subprocess.run(["say", "-o", str(voice), text], check=True)
+    elif "flite" in subprocess.check_output(["ffmpeg", "-hide_banner", "-filters"], text=True):
+        voice = d / "voice.wav"
+        _ffmpeg("-f", "lavfi", "-i", f"flite=text='{text}':voice=slt", str(voice))
+    else:
+        pytest.skip("speech generation requires say or FFmpeg with Flite")
     out = d / "speech.mp4"
-    _ffmpeg("-i", str(clips["cuts"]), "-i", str(aiff), "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+    _ffmpeg("-i", str(clips["cuts"]), "-i", str(voice), "-map", "0:v", "-map", "1:a", "-c:v", "copy",
             "-c:a", "aac", "-shortest", str(out))
     return out

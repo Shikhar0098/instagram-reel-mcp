@@ -23,13 +23,19 @@ def require_ffmpeg() -> None:
 
 
 def _run(cmd: list[str], timeout: int = 180) -> subprocess.CompletedProcess:
+    # Never interpret uploaded playlists or let FFmpeg follow network references.
+    if "-i" in cmd:
+        index = cmd.index("-i")
+    else:
+        index = len(cmd) - 1
+    cmd = cmd[:index] + ["-protocol_whitelist", "file,pipe", "-format_whitelist",
+                         "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,wav"] + cmd[index:]
     try:
         return subprocess.run(cmd, capture_output=True, timeout=timeout, check=True)
     except subprocess.TimeoutExpired:
         raise ReelError("processing_timeout", f"{cmd[0]} took longer than {timeout}s.") from None
-    except subprocess.CalledProcessError as exc:
-        tail = exc.stderr.decode(errors="replace").strip().splitlines()[-3:]
-        raise ReelError("bad_file", f"{cmd[0]} could not process the video: {' '.join(tail)[:300]}") from None
+    except subprocess.CalledProcessError:
+        raise ReelError("bad_file", f"{cmd[0]} could not process this video.") from None
 
 
 def _fps(rate: str | None) -> float | None:
@@ -105,8 +111,9 @@ def extract_frame(path: Path, t: float, out: Path, width: int = 512) -> Path:
 
 def decode_gray(path: Path, fps: float, width: int = 96, height: int = 54, max_seconds: float = 300) -> np.ndarray:
     """Decode to an (N, height, width) uint8 array of grayscale frames at a constant `fps`."""
+    # Keep low luma values stable across scaler versions at the junction of two fades.
     out = _run(["ffmpeg", "-v", "error", "-t", str(max_seconds), "-i", str(path), "-an",
-                "-vf", f"fps={fps},scale={width}:{height},format=gray",
+                "-vf", f"fps={fps},scale={width}:{height}:flags=bicubic+accurate_rnd,format=gray",
                 "-f", "rawvideo", "-pix_fmt", "gray", "-"], timeout=300)
     frame_bytes = width * height
     n = len(out.stdout) // frame_bytes

@@ -208,7 +208,7 @@ export const analyseReel = server.tool(
       name: "reel-breakdown",
       description: "Interactive edit breakdown: filmstrip, shot timeline, transitions and transcript",
       // One dedicated HTTPS origin for this app's views (required for ChatGPT submission).
-      domain: process.env.REEL_VIEW_DOMAIN ?? "https://warm-zero-abu7c.run.mcp-use.com",
+      domain: process.env.REEL_VIEW_DOMAIN,
       prefersBorder: true,
     },
     // Status labels while the tool runs / after it finishes. OpenAI documents the flat keys; the nested

@@ -41,6 +41,8 @@ def _clean(msg: str) -> str:
 
 def _ydl_options(settings: Settings, out_dir: Path) -> dict:
     return {
+        # Use the operating system trust store, including managed cloud CAs.
+        "compat_opts": {"no-certifi"},
         "quiet": True,
         "no_warnings": True,
         "noprogress": True,
