@@ -26,6 +26,9 @@ def test_accepts_reel_links(url):
     "ftp://www.instagram.com/reel/CDUMkliABpa/",
     "https://user:pw@www.instagram.com/reel/CDUMkliABpa/",
     "https://www.instagram.com:8443/reel/CDUMkliABpa/",
+    "https://instagram.com:bad/reel/abcde",
+    "https://instagram.com:0/reel/abcde",
+    "https://[broken",
     "",
 ])
 def test_rejects_everything_else(url):
