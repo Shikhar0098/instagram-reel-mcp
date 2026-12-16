@@ -11,6 +11,35 @@ license: mit
 
 # Instagram Reel MCP
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/be8429355be40fc6259654f619847dda4f17f4ca/notebooks/reel_analyzer.ipynb)
+
+## Analyze on demand in a private notebook
+
+The [notebook](notebooks/reel_analyzer.ipynb) uses the Python engine from merged commit
+`1fcdf69`. Downloads require internet access. No API keys, Docker, tunnels or server setup are needed.
+
+1. **Colab** — Open the badge and select a free CPU runtime or an available free NVIDIA GPU.
+   **Kaggle** — Download the linked notebook from GitHub and import it in a private Notebook.
+   Enable Internet in session settings (account verification may be required). Keep inputs and outputs private.
+2. Run all cells once. Setup uses the runtime's Python 3.11+ and FFmpeg, installing missing
+   FFmpeg tools via apt on supported runtimes. The isolated engine environment is reused within the session.
+3. Paste a permitted public Reel URL or select a video. If anonymous retrieval fails, clear
+   the URL and upload a permitted copy. For large files use the Colab Files panel or Kaggle
+   Add Input and paste the runtime path. The final cell also works without widget interaction.
+4. Choose **base** and **Auto**, then click **Analyze**. CUDA requires compatible NVIDIA
+   libraries. GPU inference failures trigger a CPU INT8 retry. For memory pressure use **tiny**
+   and **CPU**. Check Audio for any transcription error. Repeat without rerunning setup.
+5. Download JSON, Markdown or the ZIP from `reel-reports/<run-id>/` via the runtime file browser.
+   The ZIP includes JPEGs and a full timestamped text transcript when speech is detected.
+   Colab can optionally save reports and cache models under `MyDrive/ReelAnalyzer`.
+   Kaggle uses session storage in `/kaggle/working` by default.
+
+The notebook accepts MP4, MOV, M4V, WebM and MKV uploads up to 200 MiB.
+The engine analyzes up to 300 seconds of footage. Each inference attempt has a 15-minute limit.
+Temporary input copies and downloads are removed after analysis. Staged originals, saved
+reports, model caches and notebook outputs remain. Clear sensitive outputs and widget state
+before sharing. Free session duration, accelerator availability and Instagram access vary.
+
 Paste a public Instagram Reel link into Claude or ChatGPT and get a real breakdown of how it's made: key
 frames, every cut and transition, title and overlay animation, pacing, camera motion and the transcript.
 
