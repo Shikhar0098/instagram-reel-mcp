@@ -283,6 +283,8 @@ def validate(result, v):
         "transcript_ids": {"type": "array"},
         "possible_text_disagreement": {"type": "boolean"},
         **PAYLOAD["properties"],
+        "description": {"anyOf": [PAYLOAD["properties"]["description"], {"type": "null"}]},
+        "recovery_status": {"enum": ["direct", "normalized", "recovered", "incomplete"]},
     }
     schema = {
         "type": "object",
@@ -348,6 +350,12 @@ def validate(result, v):
         raise ValueError("Invalid selection")
     seen = set()
     for o in result["observations"]:
+        if (o["description"] is None) != (o["recovery_status"] == "incomplete"):
+            raise ValueError("Inconsistent observation status")
+        if o["description"] is None and (
+            result["status"] == "complete" or not any(o[k] for k in PAYLOAD["properties"])
+        ):
+            raise ValueError("Invalid incomplete observation")
         ids = o["frame_ids"]
         if not set(ids) <= selected.keys() or o["id"] in seen:
             raise ValueError("Invalid reference")
@@ -571,16 +579,29 @@ def consume(result, records, jobs, v, event):
             {},
         )
         if previous:
+            # An empty optional slot contains no evidence. Fill it, but never replace a reading.
+            previous = {k: v for k, v in previous.items() if v}
             added = [key for key in fields if key not in previous]
+            info["conflicting_fields"] = [
+                k for k in fields if k in previous and fields[k] and fields[k] != previous[k]
+            ]
             info["operations"].append(
                 {"action": "keep original and fill gaps", "added": added, "retained": list(previous)}
             )
             fields = {**fields, **previous}
             if "description" in previous and all(e["reason"] == "required" for e in info["errors"]):
                 info["valid"] = True
-                info["errors"].clear()
+
         current["nonempty_fields"] = sum(bool(v) for v in fields.values())
-        data = materialize(fields)
+        current["valid"] = info["valid"]
+        data = materialize(fields, allow_partial=job["kind"] in ("visual", "assisted"))
+        if not data or not data["description"]:
+            state = "incomplete" if data else "unavailable"
+        elif event["attempt"] or info["ignored_fields"] or not info["valid"]:
+            state = "recovered"
+        else:
+            state = "normalized" if info["normalized"] else "direct"
+        current["recovery_status"] = state
         if not info["valid"]:
             result["warnings"].append(
                 f"Group {i}, attempt {event['attempt'] + 1} · incomplete or invalid response, see semantic_raw.json"
@@ -607,7 +628,7 @@ def consume(result, records, jobs, v, event):
                 {"kind": job["kind"], "frame_ids": job["ids"], "times": job["times"], "answer": data}
             )
         elif data:
-            result["observations"].append(observation(v, job, data, i))
+            result["observations"].append(dict(observation(v, job, data, i), recovery_status=state))
 
     elif kind == "progress":
         label = (
@@ -710,7 +731,10 @@ def run(report, root, cfg, kernel, session, drive=None):
     observations.sort(key=lambda o: (o["start_s"], o["id"]))
     result["coverage"] = coverage(v, selected, observations)
     latest = {r["job"]: r for r in records if r["job"]}
-    if observations and all(r.get("validation", {}).get("valid") for r in latest.values()):
+    incomplete = [o["id"] for o in observations if o["recovery_status"] == "incomplete"]
+    if incomplete:
+        result["warnings"].append("Missing description, partial evidence only · " + ", ".join(incomplete))
+    if observations and not incomplete and all(r.get("validation", {}).get("valid") for r in latest.values()):
         result["status"] = (
             "complete" if len(observations) + len(result.get("experiments", [])) == len(jobs) else "partial"
         )
@@ -721,10 +745,15 @@ def run(report, root, cfg, kernel, session, drive=None):
         "attempted_groups": len(first),
         "valid_groups": sum(bool(r.get("validation", {}).get("valid")) for r in first),
         "length_stops": sum(bool(r.get("truncated")) for r in first),
-        "normalized_groups": sum(
-            bool(r.get("validation", {}).get("valid") and r["validation"]["operations"]) for r in first
-        ),
+        "raw_json_groups": sum(bool(r.get("validation", {}).get("raw_json_valid")) for r in first),
+        "schema_valid_groups": sum(bool(r.get("validation", {}).get("schema_valid")) for r in first),
+        "normalized_groups": sum(bool(r.get("validation", {}).get("normalized")) for r in first),
+        "normalized_valid_groups": sum(bool(r.get("validation", {}).get("normalized_valid")) for r in first),
         "nonempty_fields_by_group": [r.get("nonempty_fields", 0) for r in first],
+    }
+    result["final_groups"] = {
+        status: sum(o["kind"] == "visual" and o["recovery_status"] == status for o in observations)
+        for status in ("direct", "normalized", "recovered", "incomplete")
     }
     times["total_before_render"] = round(time.monotonic() - started, 3)
     validate(result, v)
@@ -747,12 +776,17 @@ def render(result):
         lines.append(
             f"First pass · {first['valid_groups']}/{first['attempted_groups']} valid groups · {first['normalized_groups']} normalized · {first['length_stops']} length stops"
         )
+        lines.append(
+            f"JSON parsed {first['raw_json_groups']} · strict schema {first['schema_valid_groups']} · valid after normalization {first['normalized_valid_groups']}"
+        )
+        lines.append("Final visual groups · " + json.dumps(result["final_groups"]))
     lines.extend(result["warnings"])
     for o in result["observations"]:
         lines.append(
             f"### {o['id']} · {o['kind']} · {o['start_s']:.3f}–{o['end_s']:.3f}s · "
             + ", ".join(o["frame_ids"])
         )
+        lines.append("Observation · " + o["recovery_status"])
         lines.append("Sources · " + ", ".join(o["evidence_sources"]))
         # Quoted JSON strings in an indented code block keep generated Markdown inert.
         for k in PAYLOAD["properties"]:

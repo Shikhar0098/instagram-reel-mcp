@@ -380,3 +380,81 @@ def test_ocr_number_disagreement(report):
     item = s.observation(v, {"ids": ["f0"], "kind": "visual"}, data, 1)
     assert item["possible_text_disagreement"] and item["visible_text"] == ["₹5,00,00"]
     assert v["ocr"]["observations"][0]["text"] == "₹5,00,000"
+
+
+def test_description_prefill_and_gap_retry():
+    from reel_mcp.vision_protocol import generation_prefix
+
+    assert generation_prefix() == '{"description":"'
+    assert "first JSON property" in prompt()
+    assert parse(generation_prefix() + 'Market","objects":["sign"]}')["description"] == "Market"
+    assert generation_prefix(["description"]) == ""
+    assert generation_prefix(["objects"]) == generation_prefix()
+
+
+def test_colab_omission_and_unknown_retry_keys(report):
+    rows = json.loads((Path(__file__).parent / "fixtures/qwen_missing_description.json").read_text())
+    jobs = [{"kind": "visual", "ids": [f"f{i}"]} for i in range(4)]
+    jobs[1]["ids"] = ["f003"]
+    jobs[3]["ids"] = ["f023"]
+    v = report["visual_evidence"]
+    v["frames"][3]["id"] = "f003"
+    v["frames"][23]["id"] = "f023"
+    result = {"resources": {}, "observations": [], "warnings": [], "timings_s": {}}
+    records = []
+    for row in rows:
+        s.consume(
+            result,
+            records,
+            jobs,
+            v,
+            dict(row, event="generation", generation_s=0, preprocessing_s=0, validation_s=0),
+        )
+        if not row["attempt"]:
+            assert not records[-1]["validation"]["normalized_valid"]
+            if row["job"]:
+                assert result["observations"][-1]["description"] is None
+                assert result["observations"][-1]["recovery_status"] == "incomplete"
+    assert result["verification"]["schema_valid"]
+    cash, shops = result["observations"]
+    assert cash["visible_text"] == ["₹5,00,000"]
+    assert "visible_text" in records[3]["validation"]["conflicting_fields"]
+    assert records[3]["validation"]["ignored_fields"] == ["required_description"]
+    assert records[5]["validation"]["ignored_fields"] == ["amounts", "currency"]
+    assert shops["setting"] == "Outdoor storefront area"
+    assert all(o["description"] and o["recovery_status"] == "recovered" for o in (cash, shops))
+    assert all(r["raw"] == orig["raw"] for r, orig in zip(records, rows))
+
+
+def test_incomplete_evidence_export(report, tmp_path, monkeypatch):
+    def replay(command, env, deadline, callback):
+        for i, attempt, text in [
+            (0, 0, '{"description":"shape"}'),
+            (1, 0, '{"visible_text":"₹5,00,000"}'),
+            (1, 1, '{"currency":"yen"}'),
+        ]:
+            callback(
+                {
+                    "event": "generation",
+                    "job": i,
+                    "attempt": attempt,
+                    "raw": text,
+                    "preprocessing_s": 0,
+                    "generation_s": 0,
+                    "validation_s": 0,
+                }
+            )
+
+    monkeypatch.setattr(s, "gpu_stats", lambda: {"name": "mock"})
+    monkeypatch.setattr(s, "dependencies", lambda *a: tmp_path)
+    monkeypatch.setattr(s, "fetch", lambda *a: tmp_path)
+    monkeypatch.setattr(s, "supervise", replay)
+    result, raw = s.run(report, tmp_path, s.configure({"budget": 1}), sys.executable, tmp_path)
+    assert result["status"] == "partial" and result["final_groups"]["incomplete"] == 1
+    assert result["first_pass"]["normalized_groups"] == 1 and result["first_pass"]["valid_groups"] == 0
+    assert result["first_pass"]["raw_json_groups"] == 1 and result["first_pass"]["schema_valid_groups"] == 0
+    assert result["observations"][0]["description"] is None
+    assert result["observations"][0]["visible_text"] == ["₹5,00,000"]
+    (tmp_path / "report.json").write_text(json.dumps(report))
+    s.export(tmp_path, result, raw)
+    assert "Missing description" in (tmp_path / "semantic_report.md").read_text()

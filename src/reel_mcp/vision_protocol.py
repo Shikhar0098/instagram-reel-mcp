@@ -84,11 +84,25 @@ def completed_fields(raw):
     return fields
 
 
+def generation_prefix(retained=()):
+    return "" if "description" in retained else '{"description":"'
+
+
 def inspect_response(raw, truncated=False):
     import jsonschema
 
     errors, operations, fields = [], [], {}
-    info = {"errors": errors, "operations": operations, "fields": fields, "valid": False}
+    info = {
+        "errors": errors,
+        "operations": operations,
+        "fields": fields,
+        "valid": False,
+        "raw_json_valid": False,
+        "schema_valid": False,
+        "normalized_valid": False,
+        "ignored_fields": [],
+        "normalized": False,
+    }
 
     def problem(field, expected, received, reason):
         errors.append({"field": field, "expected": expected, "received": received, "reason": reason})
@@ -96,6 +110,8 @@ def inspect_response(raw, truncated=False):
     try:
         try:
             obj = json.loads(raw, object_pairs_hook=unique)
+            info["raw_json_valid"] = True
+            info["schema_valid"] = jsonschema.Draft202012Validator(PAYLOAD).is_valid(obj)
         except json.JSONDecodeError as exc:
             problem("$", "JSON object", "invalid JSON", f"{exc.msg} at offset {exc.pos}")
             if not truncated:
@@ -109,9 +125,28 @@ def inspect_response(raw, truncated=False):
         problem("$", "object", json_type(obj), "root type")
         return info
     unknown = set(obj) - PAYLOAD["properties"].keys()
-    if unknown:
-        for key in sorted(unknown):
-            problem(key, "allowed property", json_type(obj[key]), "unknown field")
+    # Evidence links are supervisor-owned. Never import them from generated text.
+    reserved = {
+        "id",
+        "frame_ids",
+        "shot_ids",
+        "start_s",
+        "end_s",
+        "ocr_ids",
+        "transcript_ids",
+        "evidence_sources",
+        "kind",
+    }
+    for key in sorted(unknown):
+        if key in reserved:
+            problem(key, "supervisor-owned", json_type(obj[key]), "invalid reference")
+        else:
+            info["ignored_fields"].append(key)
+            operations.append(
+                {"field": key, "action": "ignore unknown property", "received": json_type(obj[key])}
+            )
+        del obj[key]
+    if unknown & reserved:
         return info
     if "description" not in obj:
         problem("description", "string", "missing", "required")
@@ -140,12 +175,15 @@ def inspect_response(raw, truncated=False):
                 problem(key, "description", "string", "placeholder")
             else:
                 fields[key] = value
-    info["valid"] = not errors
+    info["normalized"] = any(
+        op["action"] in {"wrap singleton", "unwrap singleton", "empty list"} for op in operations
+    )
+    info["normalized_valid"] = info["valid"] = not errors
     return info
 
 
-def materialize(fields):
-    if "description" not in fields:
+def materialize(fields, allow_partial=False):
+    if "description" not in fields and not (allow_partial and any(fields.values())):
         return None
     return {**dict.fromkeys(FIELDS), **{k: [] for k in LISTS}, **fields}
 
@@ -177,7 +215,12 @@ def prompt(context=None, pair=False, compact=False, retained=()):
     strings = [k for k in FIELDS[1:] if k not in retained]
     lists = [k for k in LISTS if k not in retained]
     if "description" not in retained:
-        text += "Required description: one sentence. "
+        text += (
+            'The first JSON property MUST be "description", a one-sentence string. '
+            "Continue the already opened string with the scene itself, then close it and add other keys. "
+            "Do not repeat the opening key. "
+        )
+        strings.insert(0, "description")
     if strings:
         text += "Strings: " + ", ".join(strings) + ". "
     if lists:

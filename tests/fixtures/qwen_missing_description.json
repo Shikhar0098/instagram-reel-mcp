@@ -1,0 +1,58 @@
+[
+  {
+    "raw": "{\n  \"setting\": \"white background\",\n  \"composition\": \"two distinct shapes positioned side by side with text below\",\n  \"framing\": \"full view of shapes and text, no borders or frames\",\n  \"lighting\": \"even, flat lighting with no shadows or highlights\",\n  \"style\": \"minimalist, flat design\",\n  \"characters\": [],\n  \"appearance\": \"solid red square and solid blue circle\",\n  \"objects\": [\n    \"red square\",\n    \"blue circle\",\n    \"text\"\n  ],\n  \"actions\": [],\n  \"spatial_relations\": [\n    \"red square on left\",\n    \"blue circle on right\",\n    \"text below both shapes\"\n  ],\n  \"colors\": [\n    \"red\",\n    \"blue\",\n    \"white\"\n  ],\n  \"graphics\": [\n    \"solid red square\",\n    \"solid blue circle\",\n    \"black outlined text\"\n  ],\n  \"visible_text\": [\n    \"REL42\"\n  ],\n  \"possible_changes\": [],\n  \"interpretations\": [],\n  \"uncertainties\": []\n}",
+    "syntax_prefix": "",
+    "truncated": false,
+    "frame_ids": [],
+    "attempt": 0,
+    "job": 0
+  },
+  {
+    "raw": "A red square and a blue circle are positioned above the text 'REL42'.\"}",
+    "syntax_prefix": "{\"description\":\"",
+    "truncated": false,
+    "frame_ids": [],
+    "attempt": 1,
+    "job": 0
+  },
+  {
+    "raw": "{\n  \"visible_text\": [\n    \"₹5,00,000\"\n  ],\n  \"objects\": [\n    \"stack of currency\",\n    \"display screen\",\n    \"counter\",\n    \"background panel\"\n  ],\n  \"spatial_relations\": [\n    \"stack of currency on counter\",\n    \"display screen above stack\",\n    \"background panel behind display screen\"\n  ],\n  \"colors\": [\n    \"beige\",\n    \"gray\",\n    \"red\",\n    \"brown\",\n    \"white\"\n  ],\n  \"graphics\": [\n    \"glowing star on currency stack\",\n    \"rounded rectangular display\",\n    \"striped currency stack\",\n    \"wooden counter\"\n  ],\n  \"interpretations\": [\n    \"currency value displayed\",\n    \"stacked banknotes with denomination label\",\n    \"digital interface for financial transaction or game\"\n  ],\n  \"uncertainties\": [\n    \"exact currency type or country not specified\",\n    \"currency symbol may be regional variant\"\n  ]\n}",
+    "syntax_prefix": "",
+    "truncated": false,
+    "frame_ids": [
+      "f003"
+    ],
+    "attempt": 0,
+    "job": 2
+  },
+  {
+    "raw": "A cartoon-style money box with a red ribbon and a sparkling coin on top, displayed on a counter with a blurred background showing a bank-like setting.\",\"setting\":\"bank-like interior\",\"composition\":\"central focus on money box with text overlay\",\"framing\":\"close-up with blurred background\",\"lighting\":\"soft, even illumination\",\"style\":\"cartoon illustration\",\"characters\":[],\"appearance\":[\"money box\",\"red ribbon\",\"sparkling coin\",\"text overlay\"],\"actions\":[],\"possible_changes\":[],\"visible_text\":\"¥5,00,000\",\"objects\":[\"money box\",\"counter\",\"text overlay\"],\"spatial_relations\":[\"money box on counter\",\"text overlay above money box\"],\"colors\":[\"gray\",\"red\",\"beige\",\"brown\"],\"graphics\":[\"sparkle effect\",\"text box\",\"ribbon\"],\"interpretations\":[],\"uncertainties\":[],\"required_description\":\"A cartoon-style money box with a red ribbon and a sparkling coin on top, displayed on a counter with a blurred background showing a bank-like setting.\"}",
+    "syntax_prefix": "{\"description\":\"",
+    "truncated": false,
+    "frame_ids": [
+      "f003"
+    ],
+    "attempt": 1,
+    "job": 2
+  },
+  {
+    "raw": "{\n  \"setting\": \"Outdoor storefront area\",\n  \"composition\": \"Wide shot showing two adjacent shops with a single character standing between them\",\n  \"framing\": \"Full scene with character centered in foreground\",\n  \"lighting\": \"Even, flat lighting with no shadows\",\n  \"style\": \"Cartoonish, minimalist 2D illustration\",\n  \"characters\": [\n    \"A stick-figure person with a round head, wearing a suit and tie\"\n  ],\n  \"appearance\": [\n    \"Stick-figure with round head, suit, tie, and shoes\",\n    \"Head has a smiling face with eyes and mouth\"\n  ],\n  \"objects\": [\n    \"Two storefronts with awnings\",\n    \"Two small green bushes\",\n    \"A window with orange and white balloons\",\n    \"A window with a blue background\",\n    \"A window with a green background\",\n    \"A window with a white background\",\n    \"A window with a brown background\",\n    \"A window with a beige background\",\n    \"A window with a gray background\",\n    \"A window with a black background\",\n    \"A window with a red background\",\n    \"A window with a yellow background\",\n    \"A window with a purple background\",\n    \"A window with a pink background\",\n    \"A window with a blue background\",\n    \"A window with a green background\",\n    \"A window with a brown background\",\n    \"A window with a beige background\",\n    \"A window with a gray background\",\n    \"A window with a black background\",\n    \"A window with a red background\",\n    \"A window with a yellow background\",\n    \"A window with a purple background\",\n    \"A window with a pink background\",\n    \"A window with a blue background\",\n    \"A window with a green background\",\n    \"A window with a brown background\",\n    \"A window with a beige background\",\n    \"A window with a gray background\",\n    \"A window with a black background\",\n    \"A window with a red background\",\n    \"A window with a yellow background\",\n    \"A window with a purple background\",\n    \"A window with a pink background\",\n    \"A window with a blue background\",\n    \"A window with a green background\",\n    \"A window with a brown background\",\n    \"A window with a beige background\",\n    \"A window with a gray background\",\n    \"A window with a black background\",\n    \"A window with a red background\",\n    \"A window with a yellow background\",\n",
+    "syntax_prefix": "",
+    "truncated": true,
+    "frame_ids": [
+      "f023"
+    ],
+    "attempt": 0,
+    "job": 4
+  },
+  {
+    "raw": "A cartoon character stands in front of two storefronts labeled 'SWAD CATERERS' and 'RANGOLI DECOR' with a third sign partially visible reading 'QUITTAL' to the left.\",\"objects\":[\"cartoon character\",\"storefront\",\"signs\",\"window\",\"trees\",\"floor\",\"currency\"],\"actions\":[],\"spatial_relations\":[\"character in front of storefronts\",\"signs above windows\",\"trees beside storefronts\"],\"colors\":[\"beige\",\"blue\",\"orange\",\"green\",\"brown\",\"white\"],\"graphics\":[\"striped awnings\",\"circular decorations\",\"simple cartoon style\"],\"visible_text\":[\"SWAD CATERERS\",\"RANGOLI DECOR\",\"QUITTAL\"],\"possible_changes\":[],\"interpretations\":[],\"uncertainties\":[],\"currency\":[],\"amounts\":[]}",
+    "syntax_prefix": "{\"description\":\"",
+    "truncated": false,
+    "frame_ids": [
+      "f023"
+    ],
+    "attempt": 1,
+    "job": 4
+  }
+]

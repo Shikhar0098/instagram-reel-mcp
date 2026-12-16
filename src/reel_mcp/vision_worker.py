@@ -10,9 +10,9 @@ from pathlib import Path
 from PIL import Image
 
 if __package__:
-    from .vision_protocol import fixture, inspect_response, prompt
+    from .vision_protocol import fixture, generation_prefix, inspect_response, prompt
 else:
-    from vision_protocol import fixture, inspect_response, prompt
+    from vision_protocol import fixture, generation_prefix, inspect_response, prompt
 
 GIB = 1024**3
 
@@ -124,8 +124,8 @@ class Runner:
         if video_times:
             messages[0]["content"] = [{"type": "video"}, {"type": "text", "text": question}]
         text = self.processor.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
-        # For a single bounded retry, prefill syntax only. Never synthesize a value or closing delimiter.
-        prefix = '{"description":"' if retry and "description" not in retained else ""
+        # Prime the first property on every full generation, including the probe.
+        prefix = generation_prefix(retained)
         if video_times:
             import numpy as np
 
