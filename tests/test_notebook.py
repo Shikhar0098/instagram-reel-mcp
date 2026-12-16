@@ -30,7 +30,7 @@ def test_readonly_upload_and_repeated_clicks(ui, capsys):
             raise RuntimeError("cleanup failure")
 
     calls, shown = [], []
-    ui.update(upload=ReadOnly(), analyze=lambda *a: calls.append(a) or "saved", show=shown.append)
+    ui.update(upload=ReadOnly(), analyze=lambda *a, **kw: calls.append(a) or "saved", show=shown.append)
     ui["language"].value = "hi"
     ui["task"].value = True
     ui["prompt"].value = "नाम"
@@ -62,7 +62,7 @@ def test_real_upload_widget_replacement(ui):
 
 
 def test_failed_replacement_and_analysis(ui):
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise RuntimeError("unavailable")
 
     ui.update(new_upload=fail, analyze=fail)
@@ -80,3 +80,112 @@ def test_colab_download_callbacks(ui, monkeypatch, tmp_path):
     for button in controls:
         button.click()
     assert downloads == list(map(str, paths))
+
+
+def notebook_function(source, name):
+    """Extract one pure helper without executing setup or installing packages."""
+    import ast
+    import os
+
+    node = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == name)
+    scope = dict(Path=Path, os=os)
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "<notebook>", "exec"), scope)
+    return scope[name]
+
+
+def test_cuda_library_discovery(tmp_path):
+    notebook = Path(__file__).parents[1] / "notebooks/reel_analyzer.ipynb"
+    setup = next(c for c in json.loads(notebook.read_text())["cells"] if c["id"] == "setup")
+    discover = notebook_function("".join(setup["source"]), "library_env")
+    base = tmp_path / "dist-packages"
+    for package, filename in [("cublas", "libcublas.so.12"), ("cudnn", "libcudnn.so.9"),
+                              ("other", "libcublas.so.13")]:
+        lib = base / "nvidia" / package / "lib"
+        lib.mkdir(parents=True)
+        (lib / filename).touch()
+    env = {"LD_LIBRARY_PATH": "/custom:/system"}
+    patched = discover(env, [base, base])
+    assert patched["LD_LIBRARY_PATH"].split(":") == [
+        str(base / "nvidia/cublas/lib"), str(base / "nvidia/cudnn/lib"), "/custom", "/system"]
+    assert discover(env, []) == env == {"LD_LIBRARY_PATH": "/custom:/system"}
+
+
+def test_lazy_gpu_inference_errors_are_observed(ui):
+    import numpy as np
+
+    def decode(audio, **kwargs):
+        assert len(audio) == 80000 and not kwargs["vad_filter"]
+
+        def lazy():
+            raise RuntimeError("libcublas.so.12 missing")
+            yield
+
+        return lazy(), None
+
+    check = notebook_function(ui["engine"], "gpu_check")
+    model = SimpleNamespace(model=SimpleNamespace(device="cuda"), transcribe=decode)
+    with pytest.raises(RuntimeError, match="libcublas"):
+        check(model, np)
+
+
+@pytest.mark.parametrize("failure", ["crash", "library", "timeout"])
+def test_gpu_retry(ui, tmp_path, monkeypatch, capsys, failure):
+    import shutil
+    import tempfile
+
+    monkeypatch.chdir(tmp_path)
+    attempts = []
+
+    def attempt(root, url, name, model, mode, env):
+        attempts.append(mode)
+        if mode and failure == "crash":
+            return subprocess.CompletedProcess([], -6, "", "")
+        if mode and failure == "timeout":
+            raise subprocess.TimeoutExpired([], 900)
+        transcript = {"available": not mode, "note": "missing libcublas.so.12" if mode else "ok"}
+        result = root / "result"
+        result.mkdir()
+        (result / "report.json").write_text(json.dumps({"audio": {"transcript": transcript}, "timings_s": {}}))
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    ui.update(run_attempt=attempt, worker_env={}, gpu_name="T4", tempfile=tempfile, shutil=shutil)
+    folder = ui["analyze"](url="mock", compute="float16")
+    assert attempts == ["float16", ""]
+    assert json.loads((folder / "report.json").read_text())["audio"]["transcript"]["available"]
+    log = capsys.readouterr().out
+    assert {"library": "libcublas", "crash": "exit -6", "timeout": "timed out"}[failure] in log
+
+
+def test_raw_segments_and_duration_checks(ui):
+    review = notebook_function(ui["engine"], "review_segments")
+    segments = [dict(start_s=a, end_s=b, text=t, avg_logprob=-.2, no_speech_prob=.01,
+                     compression_ratio=1.1) for a, b, t in
+                [(0, 1, "hello"), (1, 88, "नमस्ते hello"), (88, 90, "aaaaaa"),
+                 (-1, 0, "hello"), (2, 2, "hello"), (5, 3, "broken")]]
+    original = [s.copy() for s in segments]
+    review(segments, 88)
+    for before, after in zip(original, segments):
+        assert before.items() <= after.items()
+    assert not segments[0]["flags"]
+    assert segments[1]["flags"] == ["mixed writing systems"]
+    assert "repetition" in segments[2]["flags"]
+    for segment in segments[2:]:
+        assert "invalid or out-of-range timestamp" in segment["flags"]
+
+
+def test_turbo_translation_is_explicit(ui):
+    assert "large-v3-turbo" in ui["model"].options
+    with pytest.raises(ValueError, match="transcription-only"):
+        ui["analyze"](model="large-v3-turbo", translate=True)
+
+
+def test_unexpected_single_script_is_flagged_without_transliteration(ui):
+    review = notebook_function(ui["engine"], "review_segments")
+    original = "یہ ایک مثال ہے"
+    segment = dict(start_s=0, end_s=1, text=original, avg_logprob=-.1,
+                   no_speech_prob=.01, compression_ratio=1)
+    review([segment], 2, "hi")
+    assert segment["flags"] == ["unexpected script for hi"]
+    assert segment["text"] == original
+    review([segment], 2, "ur")
+    assert not segment["flags"]
