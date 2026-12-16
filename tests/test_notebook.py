@@ -220,3 +220,33 @@ def test_consecutive_visual_archives(ui, clips, tmp_path, monkeypatch):
             assert all(set(f) == {"index", "time_s", "shot"} for f in report["frames"])
             assert all(not n.endswith((".mp4", ".wav")) for n in archive.namelist())
     assert folders[0] != folders[1]
+
+
+def test_semantic_zip_no_drive(ui, clips, tmp_path, monkeypatch):
+    import os
+    import shutil
+    import tempfile
+    import zipfile
+
+    pytest.importorskip("av")
+    pytest.importorskip("PIL")
+    monkeypatch.chdir(tmp_path)
+    src = Path(__file__).resolve().parents[1] / "src"
+    monkeypatch.setenv("PYTHONPATH", str(src))
+    ui.update(python=sys.executable, worker_env=dict(os.environ), tempfile=tempfile, shutil=shutil)
+    assert ui["vision_options"]() is None
+    ui["vision"].value = True
+    settings = dict(ui["vision_options"](), cache="drive", model="smol500", device="cpu")
+    for options in (settings, None):
+        folder = ui["analyze"](path=str(clips["cuts"]), compute="", semantic=options)
+        with zipfile.ZipFile(folder / "analysis.zip") as archive:
+            assert archive.testzip() is None
+            report = json.loads(archive.read("report.json"))
+            assert "visual_evidence" in report
+            assert ("semantic_evidence" in report) == bool(options)
+            if options:
+                assert json.loads(archive.read("semantic_raw.json")) == []
+                evidence = json.loads(archive.read("semantic_evidence.json"))
+                assert report["semantic_evidence"] == evidence
+                assert evidence["status"] == "unavailable"
+                assert b"not authorized" in archive.read("semantic_report.md")
