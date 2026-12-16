@@ -11,7 +11,7 @@ license: mit
 
 # Instagram Reel MCP
 
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/be8429355be40fc6259654f619847dda4f17f4ca/notebooks/reel_analyzer.ipynb)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/70624375b298e4330db4cf53f94ebd7201ac94e2/notebooks/reel_analyzer.ipynb)
 
 ## Analyze on demand in a private notebook
 
@@ -29,10 +29,28 @@ The [notebook](notebooks/reel_analyzer.ipynb) uses the Python engine from merged
 4. Choose **base** and **Auto**, then click **Analyze**. CUDA requires compatible NVIDIA
    libraries. GPU inference failures trigger a CPU INT8 retry. For memory pressure use **tiny**
    and **CPU**. Check Audio for any transcription error. Repeat without rerunning setup.
-5. Download JSON, Markdown or the ZIP from `reel-reports/<run-id>/` via the runtime file browser.
+5. In Colab, click **report.json**, **report.md** or **analysis.zip** under the results.
+   Alternatively, download files from `reel-reports/<run-id>/` via the runtime file browser.
    The ZIP includes JPEGs and a full timestamped text transcript when speech is detected.
    Colab can optionally save reports and cache models under `MyDrive/ReelAnalyzer`.
    Kaggle uses session storage in `/kaggle/working` by default.
+
+### Hindi and multilingual transcription
+
+- Try **small** for a first quality comparison with **base**. Try **medium** if memory and
+  runtime allow, or **large-v3** on a capable free GPU. Larger models take longer.
+- Choose Hindi for Hindi speech or Gujarati for Gujarati speech. For mixed languages,
+  compare Auto with the dominant spoken language. Other languages appear by Whisper
+  code and support varies by model. A short initial prompt with names or vocabulary
+  in the intended script can help. Language and prompt choices cannot guarantee
+  correct script, wording or names. Check important passages against the audio.
+- **Transcribe** keeps the original Whisper segments in JSON and a timestamped copy in
+  `transcript.txt`. **Transcribe + translate to English** runs another pass over the audio,
+  adds a separate JSON translation and includes `translation.txt` in the ZIP.
+  Translation can introduce additional errors.
+- Progress messages show the current stage and total elapsed time on completion.
+  File uploads are single-use. Select the file again to compare models. URL and path
+  inputs remain editable between runs. Rerun the controls cell after updating the notebook.
 
 The notebook accepts MP4, MOV, M4V, WebM and MKV uploads up to 200 MiB.
 The engine analyzes up to 300 seconds of footage. Each inference attempt has a 15-minute limit.
