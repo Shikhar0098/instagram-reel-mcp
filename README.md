@@ -11,7 +11,7 @@ license: mit
 
 # Instagram Reel MCP
 
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/70624375b298e4330db4cf53f94ebd7201ac94e2/notebooks/reel_analyzer.ipynb)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/3a0c0f9b11b1b8f1b97b61db4a17632f57ac06f9/notebooks/reel_analyzer.ipynb)
 
 ## Analyze on demand in a private notebook
 
@@ -35,6 +35,29 @@ The [notebook](notebooks/reel_analyzer.ipynb) uses the Python engine from merged
    Colab can optionally save reports and cache models under `MyDrive/ReelAnalyzer`.
    Kaggle uses session storage in `/kaggle/working` by default.
 
+### Check GPU inference on free Colab
+
+1. Open the badge in a new session. Under **Runtime → Change runtime type**, choose a
+   free T4 if offered. Run all cells again after changing hardware.
+2. With **Auto** and **tiny**, analyze a short clip containing speech. Setup lists a
+   candidate GPU and compute type. The worker checks the selected model with five seconds
+   of synthetic audio, VAD off, and consumes the lazy decoder output before printing
+   **CUDA inference passed**. A video without audio skips the check.
+3. Check `audio.device`, `audio.compute_type` and `audio.transcript.available` in JSON.
+   If the worker reports a CUDA error it retries on CPU INT8. Compare with an explicit
+   CPU run. Keep the output message if reporting a failure.
+4. Compare models on the same staged file, using the same spoken language, prompt and
+   controls. Choose **large-v3-turbo** for transcription only. For translation, select
+   another multilingual model. Allow extra time for first downloads.
+
+Setup searches the kernel and isolated Python package directories for installed NVIDIA
+libraries, including cuBLAS 12 and cuDNN 9. It prepends their directories to the
+worker’s existing library path before importing CTranslate2. It never replaces system
+CUDA. Each analysis reloads its model in a disposable process while reusing cached
+weights. `timings_s` in JSON and Markdown covers the final attempt. Model download
+includes the cache check. Report generation measures rendering and frame writes.
+The displayed total also includes startup, retries, ZIP packaging and optional Drive copying.
+
 ### Hindi and multilingual transcription
 
 - Try **small** for a first quality comparison with **base**. Try **medium** if memory and
@@ -48,6 +71,15 @@ The [notebook](notebooks/reel_analyzer.ipynb) uses the Python engine from merged
   `transcript.txt`. **Transcribe + translate to English** runs another pass over the audio,
   adds a separate JSON translation and includes `translation.txt` in the ZIP.
   Translation can introduce additional errors.
+- Keep VAD on initially. Raise the threshold to reject more background noise or lower
+  it for quiet speech. Beam size trades speed for search breadth. Decoding uses zero
+  temperature and independent windows. The optional repetition guard penalizes repeated
+  tokens and blocks repeated four-token sequences. This can suppress genuine repetitions.
+- Review warnings in Markdown and `segments[].flags` in JSON. Checks cover timing against
+  the shorter of video, extracted audio and the analysis cap, overlapping intervals,
+  repetition, unexpected or mixed scripts and decoder confidence. These are heuristics.
+  Raw text and timestamps are retained even for flagged segments. No gaps are filled.
+  Listen to the original before relying on names, amounts or translations.
 - Progress messages show the current stage and total elapsed time on completion.
   File uploads are single-use. Select the file again to compare models. URL and path
   inputs remain editable between runs. Rerun the controls cell after updating the notebook.
