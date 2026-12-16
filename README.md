@@ -118,8 +118,9 @@ Temporary input copies and downloads are removed after analysis. Staged original
 reports, model caches and notebook outputs remain. Clear sensitive outputs and widget state
 before sharing. Free session duration, accelerator availability and Instagram access vary.
 
-Paste a public Instagram Reel link into Claude or ChatGPT and get a real breakdown of how it's made: key
-frames, every cut and transition, title and overlay animation, pacing, camera motion and the transcript.
+Compatible MCP clients can inspect keyframes, estimated transitions, pacing, camera motion
+and speech. See the [private MCP setup and ChatGPT eligibility review](docs/private-mcp.md).
+A ChatGPT Plus connection has not been verified.
 
 The repo has two parts:
 
@@ -204,9 +205,9 @@ If you set a token, append `"--header", "Authorization: Bearer <token>"` to `arg
 ### Hosted MCP clients
 
 Use a private, authenticated connection. The Python tool server uses Streamable HTTP at `/mcp`.
-The Docker image also exposes the React MCP app at `/app/mcp`. Clients must support an application
-token and any additional authentication required by the hosting provider. For ChatGPT clients that
-cannot send these headers, use the browser interface until compatible authentication is available.
+The Docker image also exposes the React MCP app at `/app/mcp`. Set `REEL_JOBS=1` for asynchronous analysis with private evidence retrieval. The Python endpoint
+supports optional OAuth introspection with an external provider. See the
+[security, configuration and validation guide](docs/private-mcp.md) before enabling it.
 Keep the Space private. A hidden URL alone provides insufficient access control.
 
 ## Fallback: upload the video yourself

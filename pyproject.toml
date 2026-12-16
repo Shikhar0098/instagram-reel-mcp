@@ -20,6 +20,7 @@ dependencies = [
 [project.optional-dependencies]
 # Local speech-to-text. Without it everything still works, minus the transcript.
 transcribe = ["faster-whisper>=1.1"]
+jobs = ["pillow>=12.1.1", "av>=14", "jsonschema>=4.25"]
 dev = ["pytest>=8"]
 
 [project.scripts]

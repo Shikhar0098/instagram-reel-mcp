@@ -125,7 +125,7 @@ class Cache:
         }
 
 
-def retrieve(cache, url, name, settings, root):
+def retrieve(cache, url, name, settings, root, *, ttl=86400):
     from .providers.base import ReelMedia
     from .sources import resolve_media
     from .urls import parse_reel_url
@@ -138,7 +138,7 @@ def retrieve(cache, url, name, settings, root):
         return media
     ref = parse_reel_url(url)
     dest = root / "source.mp4"
-    row = cache.read("source", ["public-v1", ref.shortcode], root, ttl=86400)
+    row = cache.read("source", ["public-v1", ref.shortcode], root, ttl=ttl)
     if row:
         media = ReelMedia(dest, "instagram_public", row["metadata"], row["notes"])
         cache.source = row["sha256"]

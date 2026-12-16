@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-import subprocess
 import shutil
 import sys
 from dataclasses import replace
@@ -26,11 +25,6 @@ def _serve(args) -> None:
     if args.port:
         settings = replace(settings, port=args.port)
     app = create_app(settings)
-    if settings.with_ui:
-        # Populate the disk cache once. Workers load from it without contacting the Hub.
-        subprocess.run([sys.executable, "-m", "reel_mcp", "warmup"], check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
-        os.environ["HF_HUB_OFFLINE"] = "1"
     logging.info("Starting Reel MCP on port %d", settings.port)
     uvicorn.run(app, access_log=False, proxy_headers=False, lifespan="on", host=settings.host, port=settings.port, log_level="info")
 

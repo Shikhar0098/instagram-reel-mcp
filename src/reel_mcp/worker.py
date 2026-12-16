@@ -24,7 +24,7 @@ async def execute(settings, jobs, url, video_file, **options):
                 config = asdict(settings)
                 config.update(auth_token=None, data_dir=str(settings.data_dir))
                 payload = json.dumps([config, url, video_file, options]).encode()
-                env = dict(os.environ, TMPDIR=tmp)
+                env = dict({k:v for k,v in os.environ.items() if not k.startswith("REEL_OAUTH_")}, TMPDIR=tmp)
                 for key in ("REEL_AUTH_TOKEN", "REEL_ANALYZER_TOKEN", "REEL_META_ACCESS_TOKEN"):
                     env.pop(key, None)
                 proc = await asyncio.create_subprocess_exec(
