@@ -1,8 +1,29 @@
 # Phase 2C.1 · Grounded frame observations
 
-[Open the pinned notebook](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/33a5b28408cc90bfbb607f1b936521ca3817c32e/notebooks/reel_analyzer.ipynb) in a private session. Engine revision `60cd75a45cc274ed483d8b869bd6f3ce4877f919`. Vision is **off by default**. The leading trial candidate is Qwen3-VL 4B because of its CPU results, Apache license and plausible FP16 footprint. The user verified native FP16 on a T4 with the previous notebook. The revised workflow awaits a repeat run.
+[Open the pinned notebook](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/49076d52a671f0418fbe6dc9db00910538fd3d7f/notebooks/reel_analyzer.ipynb) in a private session. Engine revision `21fe8c704144079005735d2c776be8273e511868`. Vision is **off by default**. The leading trial candidate is Qwen3-VL 4B because of its CPU results, Apache license and plausible FP16 footprint. The user verified native FP16 on a T4 with the previous notebook. The revised workflow awaits a repeat run.
 
-## Phase 2C.1.1 · Output reliability
+## Phase 2C.1.2 · Description recovery
+
+The supplied native FP16 T4 log contained 22 generations, covering the synthetic probe and ten individual images with one retry each. Replaying the same decoded text and syntax prefixes against the earlier Balanced export reproduced 8/10 final observations at 72bf801. The updated supervisor retained all 22 generated strings and recovered 10/10 descriptions plus the probe. No additional generation was performed. The supplied run measured 216.1627 seconds for frame generation including retries and 8625 MiB peak allocated. Neither number measures the revised prompt.
+
+| Saved visual first passes | Count |
+|---|---:|
+| Parseable JSON | 9/10 |
+| Strict schema valid | 0/10 |
+| Type normalization performed | 1/10 |
+| Valid after normalization | 0/10 |
+| Length stops | 1/10 |
+| Final recovered observations | 10/10 |
+| Final incomplete observations | 0/10 |
+
+All eleven first attempts started with setting. The previous prompt listed setting first among scalar properties and specified description separately. Only the retry supplied an opening key. Ten of those eleven attempts ended before the cap. This pattern suggests prompt following rather than output length as the main issue. Causation and first-pass gains require a fresh T4 trial. Full generations now prefill `{"description":"` including on the probe. The model supplies every character of the value and all closing syntax. A retry with a retained description requests only missing fields.
+
+- Review semantic_raw.json using syntax_prefix + raw. raw is the unchanged decoded continuation. validation.raw_json_valid describes the assembled JSON with unique keys. schema_valid checks the unmodified payload. normalized_valid checks the allowed fields after normalization and filtering. normalized counts type conversions even on rejected responses. Cutoff recovery, unknown key filtering and merges are separate operations. The previous counter required an accepted response, hiding a singleton conversion on f002.
+- Unknown model properties are recorded in ignored_fields and the original response. They cannot enter the exported observation. Supervisor-owned references remain protected. Complete original values take precedence. The f003 retry used ¥ and emitted required_description. The original ₹5,00,000 survived. For truncated f023, the retry supplied a description and storefront text while amounts and currency were ignored. The ledger retained RANGOLI DECOR ₹5,00,000. Structural success does not verify model claims such as QUITTAL.
+- Each observation has recovery_status of direct, normalized, recovered or incomplete. A missing description with usable evidence yields a null description and partial report. Empty responses do not create observations. final_groups counts primary observations only. Check coverage.pending_or_failed for groups without evidence. The probe must still yield a usable description.
+- For a repeat use the final commented T4 cell with vision_trial(tokens=512, edge=512, benchmark=True, compare=False). Keep Native FP16, individual frames, no context. Verify ten primary groups and compare the printed first_pass and final_groups. Save analysis.zip and check f003, f023 and f034 against their source JPEGs. Defer larger token settings until the 512 baseline is reviewed.
+
+## Phase 2C.1.1 · Historical output reliability results
 
 ### Actual T4 evidence and replay
 
@@ -14,7 +35,7 @@ A second offline replay covered the same ten CPU first passes described below. N
 
 An independent CPU Tesseract English sparse-text check on nine reviewed JPEGs at 288×512 and 432×768 returned @5,00,000 and 25,00,000 respectively for the ledger. Neither preserved the rupee symbol. The smaller image retained more of the f008 sign in this trial. This was a diagnostic on resized inputs only. Existing full-resolution OCR remains independent. No new CUDA or 768-pixel Qwen inference was available here.
 
-### Current behavior
+### Previous behavior
 
 - Default 512 tokens, maximum 1024. The supplied rich answers exceed 256 and fit 512. Raising the limit further has no measured benefit yet. Keep 512 px as baseline. Larger images add vision tokens and potentially improve small text.
 - Raw generations record token_limit, termination_reason (eos, length or other), truncated, validation errors and operations, plus nonempty_fields. EOS takes precedence at the exact limit. A length stop signals a generation cutoff. A complete JSON object at that boundary can still pass. first_pass in semantic_evidence.json counts primary groups only. Nonempty fields measure presence, never correctness.
@@ -113,4 +134,4 @@ A separate adjacent f033/f034 pair and the original first 20-frame contact sheet
 
 ## Regression boundary
 
-134 tests passed including the previous 125, real FFmpeg and notebook archive checks. The separate ipywidgets 8 notebook run passed 15 tests. Error paths including GPU failures use mocks. Browser analysis, MCP discovery and invocation and unauthorized requests were checked on the existing loopback container. No fresh Docker build was attempted with about 219 MiB free. No production dependency, authentication or hosting changes. Private notebook testing only. Storytelling, recreation and cross-modal synthesis remain out of scope.
+137 tests passed including the previous 134, real FFmpeg and notebook archive checks. The separate ipywidgets 8 notebook run passed 15 tests. Error paths including GPU failures use mocks. Browser analysis, MCP discovery and invocation and unauthorized requests were checked on the existing loopback container. No fresh Docker build was attempted with about 219 MiB free. No production dependency, authentication or hosting changes. Private notebook testing only. Storytelling, recreation and cross-modal synthesis remain out of scope.

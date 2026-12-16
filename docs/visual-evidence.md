@@ -2,7 +2,7 @@
 
 ## Run on free Google Colab
 
-1. [Open the pinned notebook](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/33a5b28408cc90bfbb607f1b936521ca3817c32e/notebooks/reel_analyzer.ipynb) in a private session. Choose CPU or a free T4 under **Runtime → Change runtime type**. Run all cells. Setup installs the engine at `60cd75a`, PyAV and Pillow into an isolated environment.
+1. [Open the pinned notebook](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/49076d52a671f0418fbe6dc9db00910538fd3d7f/notebooks/reel_analyzer.ipynb) in a private session. Choose CPU or a free T4 under **Runtime → Change runtime type**. Run all cells. Setup installs the engine at `21fe8c7`, PyAV and Pillow into an isolated environment.
 2. Use a permitted upload or public Reel. The benchmark uses [Dg44iYvNrJS](https://www.instagram.com/reel/Dg44iYvNrJS/). If Instagram blocks the session, clear the URL and stage your permitted file in the Files panel. Use its path for repeatable comparisons.
 3. Choose Base, Hindi and Transcribe for the CPU comparison. Auto still verifies CUDA inference when audio is present. The model selection stays explicit. On T4 try Turbo and confirm **CUDA inference passed** and `audio.device` equals `cuda`. Listen to the original before trusting text.
 4. Expand **Visual evidence**. Start with Balanced, Max 0, quality and extra event frames on. Turn on OCR and select Hindi + English. The optional setup invokes apt for missing Tesseract packages on Colab. Elsewhere the OCR executable and language packs must already be available. No separate OCR model server is involved.

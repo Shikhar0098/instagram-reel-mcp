@@ -11,12 +11,12 @@ license: mit
 
 # Instagram Reel MCP
 
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/33a5b28408cc90bfbb607f1b936521ca3817c32e/notebooks/reel_analyzer.ipynb)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/49076d52a671f0418fbe6dc9db00910538fd3d7f/notebooks/reel_analyzer.ipynb)
 
 ## Analyze on demand in a private notebook
 
 The [notebook](notebooks/reel_analyzer.ipynb) uses the Python engine from pinned commit
-`60cd75a`. Downloads require internet access. No API keys, Docker, tunnels or server setup are needed.
+`21fe8c7`. Downloads require internet access. No API keys, Docker, tunnels or server setup are needed.
 
 1. **Colab** — Open the badge and select a free CPU runtime or an available free NVIDIA GPU.
    **Kaggle** — Download the linked notebook from GitHub and import it in a private Notebook.
