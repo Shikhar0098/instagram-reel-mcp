@@ -4,7 +4,7 @@ import re
 import unicodedata
 from collections import defaultdict
 
-VERSION = "1.0"
+VERSION = "1.1"
 NUMBER = re.compile(
     r"([₹$€¥£]|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(lakh|lac|लाख|crore|करोड़|k\b)?", re.IGNORECASE
 )
@@ -13,26 +13,24 @@ QUESTION = re.compile(r"[?？؟]|\b(why|how|what|kaise|kyun)\b|क्या|क�
 
 
 def words(text):
-    return set(re.findall(r"[^\W_]{3,}", unicodedata.normalize("NFKC", text).casefold())) - set(
-        [
-            "and",
-            "the",
-            "with",
-            "from",
-            "this",
-            "that",
-            "there",
-            "are",
-            "was",
-            "for",
-            "has",
-            "have",
-            "you",
-            "two",
-            "one",
-            "cartoon",
-        ]
-    )
+    return set(re.findall(r"[^\W_]{3,}", unicodedata.normalize("NFKC", text).casefold())) - {
+        "and",
+        "the",
+        "with",
+        "from",
+        "this",
+        "that",
+        "there",
+        "are",
+        "was",
+        "for",
+        "has",
+        "have",
+        "you",
+        "two",
+        "one",
+        "cartoon",
+    }
 
 
 def amounts(text):
@@ -75,12 +73,27 @@ def fuse(report):
     v = report["visual_evidence"]
     audio = report["audio"]
     segments = audio.get("transcript", {}).get("segments", [])
-    speech = {s["id"]: {**s, "text": segments[s["segment_index"]]["text"]} for s in v["speech"]}
+    speech = {}
+    for s in v["speech"]:
+        original = segments[s["segment_index"]]
+        if not 0 <= s["start_s"] < s["end_s"] <= v["duration_s"]:
+            raise ValueError("Invalid speech interval")
+        speech[s["id"]] = {**s, "text": original["text"], "warnings": original.get("flags", [])}
     observations = report.get("semantic_evidence", {}).get("observations", [])
     frames = {f["id"]: f for f in v["frames"]}
     evidence = {
         "technical": report["technical"],
-        "audio": {k: v for k, v in audio.items() if k not in ("translation", "transcript")},
+        "speech_provenance": {
+            k: v
+            for k, v in audio.get("transcript", {}).items()
+            if k in ("model", "language", "task", "available")
+        },
+        "visual_provenance": {
+            k: v
+            for k, v in report.get("semantic_evidence", {}).get("model", {}).items()
+            if k in ("id", "revision", "device", "compute")
+        },
+        "audio": {k: v for k, v in audio.items() if k not in ("translation", "transcript", "cache_hit")},
         "editing": report["editing"],
         "metadata": report.get("metadata", {}),
         **speech,
@@ -98,6 +111,18 @@ def fuse(report):
                 raise ValueError("Missing observation frame")
             if o["kind"] == "visual":
                 visual[fid].append(o)
+    assisted = []
+    for o in observations:
+        if o["kind"] == "assisted":
+            primary = {a["id"]: a for f in o["frame_ids"] for a in visual[f]}
+            assisted.append(
+                {
+                    "refs": [o["id"], *primary, *o.get("ocr_ids", []), *o.get("transcript_ids", [])],
+                    "interpretation": o.get("description"),
+                    "visual_only": [a["description"] for a in primary.values()],
+                    "uncertainties": o.get("uncertainties", []),
+                }
+            )
     timeline, conflicts = [], []
     for fid, f in frames.items():
         t = f["time_s"]
@@ -131,6 +156,7 @@ def fuse(report):
         "version": VERSION,
         "evidence": evidence,
         "timeline": timeline,
+        "context_comparisons": assisted,
         "changes": changes,
         "conflicts": conflicts,
         "contact_sheets": v["contact_sheets"],
@@ -230,9 +256,18 @@ def fuse(report):
         for (k, label), rows in tracks.items()
         if len({a["ref"] for a in rows}) > 1
     ]
+    recurring = defaultdict(list)
+    for key in unified["layers"]["visual"]:
+        for label in sorted(
+            {t.strip().casefold() for t in evidence[key]["visible_text"] if len(t.strip()) >= 4}
+        ):
+            recurring[label].append(key)
     narrative = {
         "version": VERSION,
         "continuity": continuity,
+        "recurring_text": [
+            {"label": text, "refs": refs} for text, refs in recurring.items() if len(refs) > 1
+        ],
         "beats": [{k: s[k] for k in ("id", "beat", "refs", "boundary_hint")} for s in scenes],
         "limitations": [
             "Shot times are detector outputs. Scene groupings and beat labels are hypotheses.",

@@ -20,7 +20,12 @@ def vision_key(report, root, cfg):
     v = report["visual_evidence"]
     # Exclude speech joins in the visual pass. Rebind identifiers during replay.
     frames = [{k: v for k, v in f.items() if k != "transcript_ids"} for f in v["frames"]]
-    media = [checksum(root / f["path"]) for f in frames]
+    media = []
+    for frame in frames:
+        path = root / frame["path"]
+        if path.resolve().parent != root.resolve() or path.suffix != ".jpg":
+            raise ValueError("Invalid frame path")
+        media.append(checksum(path))
     settings = {k: v for k, v in cfg.items() if k not in ("cache", "timeout")}
     return [
         "prompt-2c12",
@@ -76,6 +81,11 @@ def process(root, cache, kernel, options=None, drive=None, detail="full"):
         {k: v for k, v in report["audio"].items() if k not in ("cache_hit", "translation")},
         {k: x for k, x in v.items() if k != "timings_s"},
         report.get("semantic_evidence", {}).get("observations", []),
+        {
+            k: v
+            for k, v in report.get("semantic_evidence", {}).get("model", {}).items()
+            if k in ("id", "revision", "device", "compute")
+        },
     ]
     bundle = cache.read("context", [fusion.VERSION, digest(inputs)])
     if bundle is None:
@@ -83,7 +93,7 @@ def process(root, cache, kernel, options=None, drive=None, detail="full"):
         cache.save("context", bundle)
     for key, value in bundle.items():
         write(root, key + ".json", value)
-    final = cache.read("report", ["report-v1", digest(bundle), detail])
+    final = cache.read("report", ["report-v3", digest(bundle), detail])
     if final is None:
         data = comprehensive.generate(bundle, detail)
         final = {

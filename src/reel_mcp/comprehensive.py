@@ -2,7 +2,7 @@
 
 import json
 
-from .fusion import check_refs
+from .fusion import amounts, check_refs
 
 TITLES = [
     "Executive summary",
@@ -67,7 +67,22 @@ def generate(bundle, detail="full"):
         illustrated[:3] or ["technical"],
         "inference",
     )
+    monetary = [k for k in ids if any(amounts(t) for t in e[k]["visible_text"])]
+    if len(monetary) >= 2:
+        add(
+            2,
+            "Repeated amounts suggest a financial theme. The readings do not establish a transaction.",
+            monetary,
+            "inference",
+            [e[k]["visible_text"] for k in monetary],
+        )
     if scenes:
+        add(
+            1,
+            "Proposed progression · " + " → ".join(dict.fromkeys(s["beat"] for s in scenes)),
+            [s["shot_ids"][0] for s in scenes],
+            "inference",
+        )
         opening = scenes[0]
         early = [r for r in opening["refs"] if e[r].get("start_s", e[r].get("time_s", 999)) < 3]
         add(
@@ -98,6 +113,22 @@ def generate(bundle, detail="full"):
         if detail == "compact" and not row["matches"] and row["relation"] != "possible discrepancy":
             continue
         add(5, f"{row['time_s']:.2f}s · {row['relation']}", row["refs"], "lexical inference", row["matches"])
+    for comparison in u["context_comparisons"]:
+        add(
+            5,
+            "Context-assisted interpretation alongside the visual-only reading",
+            comparison["refs"],
+            "model interpretation",
+            comparison,
+        )
+    for recurring in n["recurring_text"]:
+        add(
+            6,
+            "Repeated on-screen label may connect settings",
+            recurring["refs"],
+            "association",
+            recurring["label"],
+        )
     for track in n["continuity"]:
         add(6, "Recurring label, identity uncertain", track["refs"], "association", track)
     for k in ids:
@@ -117,6 +148,30 @@ def generate(bundle, detail="full"):
         if e[k]["text"].strip() and detail == "full":
             add(8, "OCR reading", [k, e[k]["frame_id"]], "OCR", e[k]["text"])
     add(9, "Measured pacing", ["editing"], quote=ed["pace"])
+    cuts = [item for item in u["changes"] if e[item["refs"][0]]["kind"] == "transition"]
+    during = [item for item in cuts if item["speech_ids"]]
+    if cuts and speech:
+        add(
+            9,
+            f"{len(during)} of {len(cuts)} transitions start inside aligned speech. This is temporal overlap only.",
+            ["editing", *speech],
+        )
+    opening_changes = [item for item in u["changes"] if item["at_s"] < 3]
+    if opening_changes:
+        add(
+            3,
+            f"{len(opening_changes)} detected changes in the first three seconds could redirect attention.",
+            [item["refs"][0] for item in opening_changes],
+            "inference",
+        )
+    if u["conflicts"]:
+        add(
+            15,
+            "Different readings could change the meaning. Check the words and amounts against the audio and individual frames before using them.",
+            sorted({key for conflict in u["conflicts"] for key in conflict["refs"]}),
+            "editorial review",
+        )
+
     for item in u["changes"]:
         key = item["refs"][0]
         ev = e[key]
@@ -144,6 +199,13 @@ def generate(bundle, detail="full"):
         quote={k: e["audio"].get(k) for k in ("present", "mean_volume_db", "peak_volume_db", "silent_s")},
     )
     if speech:
+        flagged = [k for k in speech if e[k]["warnings"]]
+        add(
+            12,
+            f"{len(flagged)} of {len(speech)} aligned segments carry transcription warnings. Review flags before treating quotations as exact.",
+            ["speech_provenance", *flagged],
+            quote=e["speech_provenance"],
+        )
         add(
             12,
             "Speech is time-aligned. Speaker identity and voiceover versus live dialogue are unresolved.",
@@ -172,14 +234,21 @@ def generate(bundle, detail="full"):
             n["continuity"][0]["refs"],
             "editorial review",
         )
-    for i, line in enumerate(
-        [
-            "Sketch a new setting and two silhouettes with different shapes. Build separate foreground, character and background layers.",
-            "Block the hook around one high-contrast prop. Cut from a wide view to its detail. Use the measured shot durations as rough pacing references.",
-            "Record your own narration first. Place cuts on changes of idea, then keyframe position and scale between poses. Leave extra reading time for captions.",
-            "Design original overlays with one verified number or phrase at a time. Add your own effects under speech, check the mix on a phone and caption the result.",
-        ]
-    ):
+    if scenes:
+        for scene in (scenes[0], scenes[-1]) if len(scenes) > 1 else scenes:
+            span = scene["end_s"] - scene["start_s"]
+            add(
+                16,
+                f"Reserve about {span:.1f}s for an original {scene['beat']} sequence. Sketch {len(scene['shot_ids'])} thumbnails, changing the subject and arrangement.",
+                scene["shot_ids"],
+                "suggestion",
+            )
+    for line in [
+        "Sketch a new setting and two silhouettes with different shapes. Build separate foreground, character and background layers.",
+        "Block the hook around one high-contrast prop. Cut from a wide view to its detail. Use the measured shot durations as rough pacing references.",
+        "Record your own narration first. Place cuts on changes of idea, then keyframe position and scale between poses. Leave extra reading time for captions.",
+        "Design original overlays with one verified number or phrase at a time. Add your own effects under speech, check the mix on a phone and caption the result.",
+    ]:
         add(16, line, ["technical", "editing"], "suggestion")
     add(
         17,
@@ -187,26 +256,47 @@ def generate(bundle, detail="full"):
         ["technical"],
         "suggestion",
     )
-    for fraction, script, view in [
-        (0, "Can a tiny balcony cool a room?", "Open on a bright thermometer and a bare window."),
-        (
-            0.22,
-            "Start with two identical pots and a strip of shade.",
-            "Cut to an overhead layout with two new icons.",
-        ),
-        (
-            0.55,
-            "Move one pot into the shadow. What should we measure?",
-            "Slide the shadow across the frame. Label the test conditions.",
-        ),
-        (
-            0.82,
-            "Check both readings before you decide.",
-            "Hold a split screen for the real readings. Invite a prediction.",
-        ),
-    ]:
+    storyboard = (
+        [
+            (0, "Can one library card help an entire street?", "Draw a card crossing a map of three homes."),
+            (0.22, "One reader borrows a repair book.", "Zoom into an original cover and a broken lamp."),
+            (
+                0.55,
+                "She passes the skill on, even after returning the book.",
+                "Cut between two neighbors repairing different objects.",
+            ),
+            (
+                0.82,
+                "What skill would you share next?",
+                "Pull back to a map of glowing windows and hold the question.",
+            ),
+        ]
+        if monetary
+        else [
+            (0, "Can a tiny balcony cool a room?", "Open on a bright thermometer and a bare window."),
+            (
+                0.22,
+                "Start with two identical pots and a strip of shade.",
+                "Cut to an overhead layout with two new icons.",
+            ),
+            (
+                0.55,
+                "Move one pot into the shadow. What should we measure?",
+                "Slide the shadow across the frame. Label the test conditions.",
+            ),
+            (
+                0.82,
+                "Check both readings before you decide.",
+                "Hold a split screen for the real readings. Invite a prediction.",
+            ),
+        ]
+    )
+    for fraction, script, view in storyboard:
         add(
-            18, f"{u['duration_s'] * fraction:.1f}s · “{script}” {view}", ["technical"], "original suggestion"
+            18,
+            f"{u['duration_s'] * fraction:.1f}s · “{script}” {view}",
+            ["technical", *monetary],
+            "original suggestion",
         )
     for conflict in u["conflicts"]:
         add(19, conflict["reason"], conflict["refs"], "review", conflict["readings"])
@@ -251,5 +341,7 @@ def render(report, guide=False):
         for item in section["items"]:
             lines.append(f"**{item['kind']}** · {item['text']} [{', '.join(item['refs'])}]")
             if item["source_data"] is not None:
-                lines.append("    " + json.dumps(item["source_data"], ensure_ascii=False))
+                # Keep quotes inert, including newlines and HTML supplied by the source.
+                quote = json.dumps(item["source_data"], ensure_ascii=False, indent=2)
+                lines.append("\n".join("    " + line for line in quote.splitlines()))
     return "\n\n".join(lines) + "\n"
