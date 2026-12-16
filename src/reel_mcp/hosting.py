@@ -46,7 +46,8 @@ async def proxy_view(request):
 
 
 class Hosting:
-    def __init__(self, app, settings):
+    def __init__(self, app, settings, queue=None):
+        self.queue = queue
         self.app = app
         self.settings = settings
         self.requests = deque()
@@ -78,6 +79,8 @@ class Hosting:
             await asyncio.to_thread(purge_older_than, s.data_dir / "jobs", s.deadline_s + 60)
             await asyncio.to_thread(purge_older_than, s.inbox_dir, s.upload_ttl_s)
             await asyncio.to_thread(purge_older_than, s.cache_dir, s.cache_ttl_s)
+            if self.queue:
+                self.queue.expire()
             await asyncio.sleep(min(60, s.cache_ttl_s, s.upload_ttl_s))
 
     async def warm(self):
@@ -135,6 +138,8 @@ class Hosting:
                 warm.cancel()
                 with suppress(asyncio.CancelledError):
                     await warm
+            if self.queue:
+                await self.queue.close()
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
