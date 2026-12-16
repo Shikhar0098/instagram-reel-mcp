@@ -189,3 +189,34 @@ def test_unexpected_single_script_is_flagged_without_transliteration(ui):
     assert segment["text"] == original
     review([segment], 2, "ur")
     assert not segment["flags"]
+
+
+def test_consecutive_visual_archives(ui, clips, tmp_path, monkeypatch):
+    import os
+    import shutil
+    import tempfile
+    import zipfile
+
+    pytest.importorskip("av")
+    pytest.importorskip("PIL")
+    monkeypatch.chdir(tmp_path)
+    src = Path(__file__).resolve().parents[1] / "src"
+    ui.update(python=sys.executable, worker_env=dict(os.environ, PYTHONPATH=str(src)),
+              tempfile=tempfile, shutil=shutil)
+    folders = []
+    for mode, budget in [("Quick", 2), ("Balanced", 0)]:
+        folder = ui["analyze"](path=str(clips["cuts"]), compute="", visual=dict(mode=mode, budget=budget))
+        folders.append(folder)
+        with zipfile.ZipFile(folder / "analysis.zip") as archive:
+            assert archive.testzip() is None
+            assert {"report.md", "transcript.txt", "contact-01.jpg"} <= set(archive.namelist())
+            report = json.loads(archive.read("report.json"))
+            manifest = json.loads(archive.read("visual_evidence.json"))
+            assert manifest == report["visual_evidence"]
+            assert manifest["ocr"] == json.loads(archive.read("ocr.json"))
+            assert len(manifest["represented_shots"]) == (budget or 4)
+            assert len(manifest["unrepresented_shots"]) == (2 if budget else 0)
+            assert all(f["path"] in archive.namelist() for f in manifest["frames"])
+            assert all(set(f) == {"index", "time_s", "shot"} for f in report["frames"])
+            assert all(not n.endswith((".mp4", ".wav")) for n in archive.namelist())
+    assert folders[0] != folders[1]
