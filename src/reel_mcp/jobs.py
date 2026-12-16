@@ -11,7 +11,6 @@ import time
 import uuid
 from contextlib import suppress
 from dataclasses import asdict
-from pathlib import Path
 
 from .stage_cache import checksum, digest
 from .urls import parse_reel_url
@@ -37,17 +36,13 @@ def save(path, data):
 
 
 def public(job):
-    return {k: v for k, v in job.items() if k not in ("key", "hashes")}
+    return {k: v for k, v in job.items() if k not in ("key", "hashes", "source")}
 
 
 class Jobs:
     def __init__(self, settings, slot, owner):
         self.settings, self.slot = settings, slot
-        self.root = (
-            settings.data_dir.resolve()
-            / "analyses"
-            / hashlib.sha256(owner.encode()).hexdigest()
-        )
+        self.root = settings.data_dir.resolve() / "analyses" / hashlib.sha256(owner.encode()).hexdigest()
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.store = self.root / "cache"
         self.jobs = {}
@@ -99,6 +94,11 @@ class Jobs:
         url = parse_reel_url(url).url
         if not self.settings.public_fetch:
             raise ValueError("Public retrieval disabled")
+        if config["language"]:
+            from faster_whisper.tokenizer import _LANGUAGE_CODES
+
+            if config["language"] not in _LANGUAGE_CODES:
+                raise ValueError("Unsupported Whisper language")
         if config["vision"] and os.getenv("REEL_JOB_VISION") != "1":
             raise ValueError("Vision worker disabled")
         key = digest(
@@ -106,6 +106,8 @@ class Jobs:
                 url,
                 {k: v for k, v in config.items() if k != "refresh"},
                 self.settings.whisper_model,
+                self.settings.whisper_device,
+                self.settings.whisper_compute_type,
                 self.settings.max_duration_s,
                 self.settings.max_video_mb,
             ]
@@ -124,19 +126,27 @@ class Jobs:
             break
         if len(self.tasks) >= 3:
             raise ValueError("Queue full. Retry later.")
+        source = digest(url)
+        if config["refresh"]:
+            # Historical evidence remains readable by ID, never reused as current.
+            for old in self.jobs.values():
+                if old.get("source") == source:
+                    old["key"] = None
+                    save(self.root / old["job_id"] / "state.json", old)
         jid = uuid.uuid4().hex
         (self.root / jid).mkdir(mode=0o700)
-        j = dict(
-            job_id=jid,
-            key=key,
-            status="queued",
-            stage="waiting",
-            configuration=config,
-            cache="pending",
-            results=[],
-            hashes={},
-            error=None,
-        )
+        j = {
+            "job_id": jid,
+            "key": key,
+            "source": source,
+            "status": "queued",
+            "stage": "waiting",
+            "configuration": config,
+            "cache": "pending",
+            "results": [],
+            "hashes": {},
+            "error": None,
+        }
         self.update(j)
         self.jobs[jid] = j
         task = asyncio.create_task(self.run(j, url))
@@ -209,18 +219,20 @@ class Jobs:
     async def run(self, j, url):
         work = self.root / j["job_id"] / "work"
         status, error = "completed", None
-        try:
+
+        async def execute():
             async with self.slot:
                 work.mkdir(mode=0o700)
                 self.update(j, status="running", stage="starting")
-                await asyncio.wait_for(
-                    self.process(j, url, work), self.settings.deadline_s
-                )
+                await self.process(j, url, work)
+
+        try:
+            await asyncio.wait_for(execute(), self.settings.deadline_s)
         except asyncio.CancelledError:
             status = "cancelled"
         except asyncio.TimeoutError:
             status, error = "failed", "deadline_retry"
-        except Exception:
+        except Exception:  # noqa: BLE001 - do not surface worker details to clients
             status, error = "failed", "worker_failed_retry"
         finally:
             hashes = {}
@@ -244,9 +256,7 @@ class Jobs:
                 status, error = "failed", "invalid_output_retry"
             finally:
                 shutil.rmtree(work, ignore_errors=True)
-            self.update(
-                j, status=status, error=error, results=list(hashes), hashes=hashes
-            )
+            self.update(j, status=status, error=error, results=list(hashes), hashes=hashes)
 
     def load(self, jid):
         j = self.get(jid)
@@ -264,8 +274,6 @@ class Jobs:
                 if name != "semantic_raw":
                     data[name] = json.loads(raw)
         except (OSError, ValueError):
-            self.update(
-                j, status="failed", error="corrupt_retry", results=[], hashes={}
-            )
+            self.update(j, status="failed", error="corrupt_retry", results=[], hashes={})
             raise ValueError("Corrupt result. Submit again.") from None
         return data

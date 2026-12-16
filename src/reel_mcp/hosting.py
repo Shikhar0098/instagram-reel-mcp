@@ -87,13 +87,22 @@ class Hosting:
         proc = None
         self.model = "loading"
         try:
-            proc = await asyncio.create_subprocess_exec(
-                sys.executable, "-m", "reel_mcp", "warmup",
-                env={k: v for k,v in os.environ.items() if not k.startswith("REEL_OAUTH") and k != "REEL_AUTH_TOKEN"},
-                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-            self.model = "ready" if await asyncio.wait_for(proc.wait(), 300) == 0 else "failed"
-            if self.model == "ready":
-                os.environ["HF_HUB_OFFLINE"] = "1"
+            # Check disk first, even if Hub metadata requests would stall.
+            env = {k:v for k,v in os.environ.items() if not k.startswith("REEL_OAUTH")
+                   and k not in ("REEL_AUTH_TOKEN", "REEL_META_ACCESS_TOKEN")}
+            deadline = time.monotonic() + 300
+            for offline in (True, False):
+                if not offline and env.get("HF_HUB_OFFLINE") == "1":
+                    break
+                proc = await asyncio.create_subprocess_exec(
+                    sys.executable, "-m", "reel_mcp", "warmup",
+                    env=dict(env, HF_HUB_OFFLINE="1") if offline else env,
+                    stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+                if await asyncio.wait_for(proc.wait(), deadline - time.monotonic()) == 0:
+                    self.model = "ready"
+                    os.environ["HF_HUB_OFFLINE"] = "1"
+                    return
+            self.model = "failed"
         except (OSError, asyncio.TimeoutError):
             self.model = "failed"
         finally:

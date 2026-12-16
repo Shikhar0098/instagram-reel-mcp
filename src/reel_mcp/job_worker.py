@@ -29,9 +29,7 @@ def prepare(root, store, settings, url, config):
     key = [item.source, item.metadata, settings.max_duration_s]
     report = cache.read("technical", key)
     if report is None:
-        report, _ = analysis.analyse(
-            item, settings, transcribe=False, include_frames=False
-        )
+        report, _ = analysis.analyse(item, settings, transcribe=False, include_frames=False)
         cache.save("technical", report)
     audio = report["audio"]
     if audio["present"] and config["transcribe"]:

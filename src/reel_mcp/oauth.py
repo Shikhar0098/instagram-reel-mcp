@@ -46,7 +46,9 @@ class Resource:
         ):
             raise ValueError("Invalid private OAuth configuration")
         self.resource = origin + "/mcp"
-        self.challenge = f'Bearer resource_metadata="{origin}/.well-known/oauth-protected-resource/mcp", scope="{SCOPE}"'
+        self.challenge = (
+            f'Bearer resource_metadata="{origin}/.well-known/oauth-protected-resource/mcp", scope="{SCOPE}"'
+        )
         self.document = {
             "resource": self.resource,
             "authorization_servers": [self.issuer],
@@ -78,9 +80,7 @@ class Resource:
         if not 1 <= len(token) <= 8192:
             return False
         try:
-            async with httpx.AsyncClient(
-                timeout=5, trust_env=False, follow_redirects=False
-            ) as client:
+            async with httpx.AsyncClient(timeout=5, trust_env=False, follow_redirects=False) as client:
                 res = await client.post(
                     self.endpoint,
                     auth=self.client,

@@ -249,7 +249,7 @@ def create_app(settings: Settings):
     queue=None
     if os.getenv("REEL_JOBS")=="1":
         from .jobs import Jobs
-        if len(settings.auth_token or "")<32:
+        if len((settings.auth_token or "").strip())<32 or "*" in settings.allowed_hosts:
             raise ValueError("Jobs require private authentication")
         queue=Jobs(settings,asyncio.Semaphore(1),settings.auth_token + ("/"+oauth.issuer+"/"+oauth.owner if oauth else ""))
     mcp = build_server(settings,queue)
