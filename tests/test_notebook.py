@@ -271,3 +271,16 @@ def test_semantic_state_reset_and_snapshot(ui, capsys):
     assert ui["vision_trial"](1024,768)["tokens"]==1024
     ui["announce"]("base","","hi",False,None,None)
     assert "DISABLED" in capsys.readouterr().out
+
+
+def test_t4_defaults_match_engine_and_remain_configurable(ui):
+    from reel_mcp.semantic import configure
+
+    assert ui["vision_options"]() is None
+    ui["vision"].value = True
+    for settings in ({}, ui["vision_options"](), ui["vision_trial"]()):
+        cfg = configure(settings)
+        assert (cfg["edge"], cfg["tokens"]) == (768, 512)
+        assert (cfg["model"], cfg["device"], cfg["quantization"]) == ("qwen4", "cuda", "none")
+    ui["vl_edge"].value = 512
+    assert configure(ui["vision_options"]())["edge"] == 512
