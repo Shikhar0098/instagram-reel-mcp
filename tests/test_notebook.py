@@ -250,3 +250,24 @@ def test_semantic_zip_no_drive(ui, clips, tmp_path, monkeypatch):
                 assert report["semantic_evidence"] == evidence
                 assert evidence["status"] == "unavailable"
                 assert b"not authorized" in archive.read("semantic_report.md")
+
+
+def test_semantic_state_reset_and_snapshot(ui, capsys):
+    assert "DISABLED" in ui["vision_status"].value
+    captured=[]
+    ui.update(analyze=lambda *a, **kw: captured.append(kw["semantic"]), show=lambda *_: None)
+    ui["vision"].value=True
+    assert ui["vl_tokens"].max==1024 and ui["vl_tokens"].value==512
+    ui["vl_tokens"].value=768
+    assert "ENABLED" in ui["vision_status"].value and "768" in ui["vision_status"].value
+    ui["on_click"](None)
+    old=ui["button"]
+    notebook=Path(__file__).parents[1]/"notebooks/reel_analyzer.ipynb"
+    cell=next(c for c in json.loads(notebook.read_text())["cells"] if c["id"]=="ui")
+    exec("".join(cell["source"]),ui)
+    assert old.disabled and ui["vision_options"]() is None
+    old.click()
+    assert len(captured)==1 and captured[0]["tokens"]==768
+    assert ui["vision_trial"](1024,768)["tokens"]==1024
+    ui["announce"]("base","","hi",False,None,None)
+    assert "DISABLED" in capsys.readouterr().out
