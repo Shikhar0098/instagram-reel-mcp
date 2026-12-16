@@ -25,6 +25,7 @@ from .errors import ReelError
 from .providers.base import purge_older_than
 from .providers.user_file import new_upload_path
 from .worker import execute
+from .oauth import Resource, metadata
 from .hosting import Hosting, proxy_view, validate
 
 log = logging.getLogger("reel_mcp")
@@ -67,6 +68,7 @@ def build_server(settings: Settings, queue=None) -> MCPServer:
         register(mcp,queue)
 
     @mcp.tool(
+        meta=metadata(),
         title="Inspect Instagram Reel",
         annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True),
     )
@@ -87,6 +89,7 @@ def build_server(settings: Settings, queue=None) -> MCPServer:
         return CallToolResult(content=content, structured_content=report)
 
     @mcp.tool(
+        meta=metadata(),
         title="Analyse Instagram Reel",
         annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True),
     )
@@ -200,13 +203,17 @@ def build_server(settings: Settings, queue=None) -> MCPServer:
 class BearerAuth:
     """Pure-ASGI middleware: require `Authorization: Bearer <token>` except on open paths."""
 
-    def __init__(self, app, token: str, open_paths: set[tuple[str, str]]):
+    def __init__(self, app, token: str, open_paths: set[tuple[str, str]], oauth=None):
+        self.oauth = oauth
         self.app, self.token, self.open = app, token.encode(), open_paths
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or (scope["method"], scope["path"]) in self.open \
                 or scope["method"] == "OPTIONS":
             return await self.app(scope, receive, send)
+        if self.oauth and scope["method"]=="GET" and scope["path"] in (
+                "/.well-known/oauth-protected-resource/mcp","/.well-known/oauth-protected-resource"):
+            return await JSONResponse(self.oauth.document)(scope, receive, send)
         headers = dict(scope["headers"])
         # A private Space may need Authorization for its own gateway.
         if hmac.compare_digest(headers.get(b"x-reel-token", b""), self.token):
@@ -214,8 +221,13 @@ class BearerAuth:
         auth = headers.get(b"authorization", b"")
         if auth.startswith(b"Bearer ") and hmac.compare_digest(auth[7:].strip(), self.token):
             return await self.app(scope, receive, send)
+        challenge="Bearer"
+        if self.oauth and scope["path"]=="/mcp":
+            challenge=self.oauth.challenge
+            if auth.startswith(b"Bearer ") and await self.oauth.authorize(auth[7:]):
+                return await self.app(scope,receive,send)
         await JSONResponse({"error": "unauthorized", "message": "Missing or wrong bearer token."},
-                           status_code=401, headers={"WWW-Authenticate": "Bearer"})(scope, receive, send)
+                           status_code=401, headers={"WWW-Authenticate": challenge})(scope, receive, send)
 
 
 def _transport_security(settings: Settings) -> TransportSecuritySettings | None:
@@ -233,12 +245,13 @@ def _transport_security(settings: Settings) -> TransportSecuritySettings | None:
 
 def create_app(settings: Settings):
     validate(settings)
+    oauth=Resource(settings) if any(k.startswith("REEL_OAUTH_") for k in os.environ) else None
     queue=None
     if os.getenv("REEL_JOBS")=="1":
         from .jobs import Jobs
         if len(settings.auth_token or "")<32:
             raise ValueError("Jobs require private authentication")
-        queue=Jobs(settings,asyncio.Semaphore(1),settings.auth_token)
+        queue=Jobs(settings,asyncio.Semaphore(1),settings.auth_token + ("/"+oauth.issuer+"/"+oauth.owner if oauth else ""))
     mcp = build_server(settings,queue)
     app = mcp.streamable_http_app(
         streamable_http_path=settings.mcp_path,
@@ -247,7 +260,7 @@ def create_app(settings: Settings):
         host=settings.host,
     )
     if settings.auth_token:
-        app.add_middleware(BearerAuth, token=settings.auth_token,
+        app.add_middleware(BearerAuth, token=settings.auth_token, oauth=oauth,
                            open_paths={("GET", "/healthz"), ("GET", "/"), ("GET", upload_path(settings))})
     app.add_middleware(Hosting, settings=settings, queue=queue)
     return app
