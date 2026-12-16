@@ -24,7 +24,7 @@ DEFAULTS = {
     "model": "qwen4",
     "mode": "Quick",
     "budget": 0,
-    "edge": 512,
+    "edge": 768,
     "tokens": 512,
     "device": "cuda",
     "quantization": "none",
