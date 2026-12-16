@@ -11,12 +11,12 @@ license: mit
 
 # Instagram Reel MCP
 
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/3a0c0f9b11b1b8f1b97b61db4a17632f57ac06f9/notebooks/reel_analyzer.ipynb)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/d13a3e4ec9a266f18b89f60ef5d48e71d8ce2859/notebooks/reel_analyzer.ipynb)
 
 ## Analyze on demand in a private notebook
 
-The [notebook](notebooks/reel_analyzer.ipynb) uses the Python engine from merged commit
-`1fcdf69`. Downloads require internet access. No API keys, Docker, tunnels or server setup are needed.
+The [notebook](notebooks/reel_analyzer.ipynb) uses the Python engine from pinned commit
+`5f07508`. Downloads require internet access. No API keys, Docker, tunnels or server setup are needed.
 
 1. **Colab** — Open the badge and select a free CPU runtime or an available free NVIDIA GPU.
    **Kaggle** — Download the linked notebook from GitHub and import it in a private Notebook.
@@ -34,6 +34,18 @@ The [notebook](notebooks/reel_analyzer.ipynb) uses the Python engine from merged
    The ZIP includes JPEGs and a full timestamped text transcript when speech is detected.
    Colab can optionally save reports and cache models under `MyDrive/ReelAnalyzer`.
    Kaggle uses session storage in `/kaggle/working` by default.
+
+### Visual evidence in the notebook
+
+Open **Visual evidence** to choose Quick (24 frames), Balanced (60, default) or Detailed
+(120). Leave **Max** at zero for the preset, or enter 1–120. Quality ranking and extra
+event frames start on. OCR starts off. Enable **Read on-screen text** for English,
+Hindi or both. On Colab the first OCR run attempts to install missing Tesseract packages.
+If unavailable, the rest of the report still works. Processing is local to the runtime.
+
+The ZIP includes chronological contact sheets, individual JPEGs, `visual_evidence.json`
+and `ocr.json`. See the [schema, examples, benchmarks and free Colab checklist](docs/visual-evidence.md).
+The browser and MCP keep their existing frame budgets.
 
 ### Check GPU inference on free Colab
 
