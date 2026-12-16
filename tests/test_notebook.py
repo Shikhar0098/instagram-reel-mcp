@@ -284,3 +284,26 @@ def test_t4_defaults_match_engine_and_remain_configurable(ui):
         assert (cfg["model"], cfg["device"], cfg["quantization"]) == ("qwen4", "cuda", "none")
     ui["vl_edge"].value = 512
     assert configure(ui["vision_options"]())["edge"] == 512
+
+
+def test_consolidated_validation_archive(ui, clips, tmp_path, monkeypatch):
+    import os
+    import shutil
+    import tempfile
+    import zipfile
+    pytest.importorskip("av")
+    pytest.importorskip("PIL")
+    monkeypatch.chdir(tmp_path)
+    src = Path(__file__).resolve().parents[1] / "src"
+    monkeypatch.setenv("PYTHONPATH", str(src))
+    ui.update(python=sys.executable, worker_env=dict(os.environ), tempfile=tempfile, shutil=shutil)
+    archive=ui["run_full_validation"](path=str(clips["cuts"]),settings=None,model="base",
+        visual=dict(mode="Quick",budget=2),extra=[{"model":"invalid"}])
+    with zipfile.ZipFile(archive) as z:
+        assert z.testzip() is None
+        runs=json.loads(z.read("benchmark_results.json"))["runs"]
+        assert [r["status"] for r in runs]==["passed","passed","passed","partial"]
+        assert runs[2]["stages"]=={"context":"hit","report":"miss"}
+        assert all(n.startswith("analysis/") for n in z.namelist() if n.endswith(".jpg"))
+        assert not any(n.endswith((".mp4",".wav",".zip")) for n in z.namelist())
+        assert "analysis/recreation_guide.md" in z.namelist()

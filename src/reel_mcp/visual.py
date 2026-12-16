@@ -512,7 +512,7 @@ def validate(v, out):
         check(Path(name).name == name and (out / name).is_file())
 
 
-def build(path, report, out, options, stage=print):
+def build(path, report, out, options, stage=print, cache=None):
     timings = {}
 
     @contextmanager
@@ -555,10 +555,60 @@ def build(path, report, out, options, stage=print):
     out.mkdir(exist_ok=True)
     frames = []
     with tempfile.TemporaryDirectory() as tmp:
-        pool = candidates(path, Path(tmp), plan(shots, events, options), events, limit, timings, stage)
+        scratch = Path(tmp)
+        requests = plan(shots, events, options)
+        saved = cache.read("candidates", [requests, events, limit], scratch) if cache else None
+        if saved is None:
+            pool = candidates(path, scratch, requests, events, limit, timings, stage)
+            if cache and pool:
+                signatures = scratch / "signatures.npz"
+                np.savez_compressed(
+                    signatures,
+                    bits=[c["signature"][0] for c in pool],
+                    pixels=[c["signature"][1] for c in pool],
+                )
+                cache.save(
+                    "candidates",
+                    [{k: v for k, v in c.items() if k not in ("file", "signature")} for c in pool],
+                    [signatures, *[c["file"] for c in pool]],
+                )
+        else:
+            with np.load(scratch / "signatures.npz", allow_pickle=False) as data:
+                bits, pixels = data["bits"], data["pixels"]
+            pool = [
+                dict(c, file=scratch / f"candidate-{i}.jpg", signature=(bits[i], pixels[i]))
+                for i, c in enumerate(saved)
+            ]
+            timings.update(candidate_extraction=0, quality_assessment=0)
         stage("Filtering duplicate candidates")
         with timed("duplicate_filtering"):
-            kept, removed = select(pool, options)
+            selection = (
+                cache.read("selection", [cache.keys["candidates"], options.limit, options.quality])
+                if cache
+                else None
+            )
+            if selection is None:
+                kept, removed = select(pool, options)
+                if cache:
+                    cache.save(
+                        "selection",
+                        [
+                            [
+                                dict(
+                                    {k: v for k, v in c.items() if k not in ("file", "signature")},
+                                    filename=c["file"].name,
+                                )
+                                for c in kept
+                            ],
+                            removed,
+                        ],
+                    )
+            else:
+                kept, removed = selection
+                for c in kept:
+                    if Path(c["filename"]).name != c["filename"]:
+                        raise ValueError("Invalid cached frame")
+                    c["file"] = scratch / c["filename"]
             for i, c in enumerate(kept, 1):
                 name = f"frame-{i:02}.jpg"
                 shutil.copyfile(c["file"], out / name)
@@ -574,7 +624,19 @@ def build(path, report, out, options, stage=print):
     ]
     stage("OCR" if options.ocr else "OCR disabled")
     with timed("ocr"):
-        ocr = read_text(out, frames, options)
+        ocr = (
+            cache.read("ocr", [cache.keys["selection"], frames, options.ocr, options.language])
+            if cache
+            else None
+        )
+        if ocr is None:
+            ocr = read_text(out, frames, options)
+            if cache and ocr["status"] in ("complete", "disabled"):
+                cache.save("ocr", ocr)
+        else:
+            ids = {o["frame_id"]: o["id"] for o in ocr["observations"]}
+            for f in frames:
+                f["ocr_id"] = ids.get(f["id"])
     stage("Aligning timeline")
     with timed("alignment"):
         segments = report["audio"].get("transcript", {}).get("segments", [])
