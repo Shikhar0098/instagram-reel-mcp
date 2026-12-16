@@ -220,3 +220,67 @@ def test_consecutive_visual_archives(ui, clips, tmp_path, monkeypatch):
             assert all(set(f) == {"index", "time_s", "shot"} for f in report["frames"])
             assert all(not n.endswith((".mp4", ".wav")) for n in archive.namelist())
     assert folders[0] != folders[1]
+
+
+def test_semantic_zip_no_drive(ui, clips, tmp_path, monkeypatch):
+    import os
+    import shutil
+    import tempfile
+    import zipfile
+
+    pytest.importorskip("av")
+    pytest.importorskip("PIL")
+    monkeypatch.chdir(tmp_path)
+    src = Path(__file__).resolve().parents[1] / "src"
+    monkeypatch.setenv("PYTHONPATH", str(src))
+    ui.update(python=sys.executable, worker_env=dict(os.environ), tempfile=tempfile, shutil=shutil)
+    assert ui["vision_options"]() is None
+    ui["vision"].value = True
+    settings = dict(ui["vision_options"](), cache="drive", model="smol500", device="cpu")
+    for options in (settings, None):
+        folder = ui["analyze"](path=str(clips["cuts"]), compute="", semantic=options)
+        with zipfile.ZipFile(folder / "analysis.zip") as archive:
+            assert archive.testzip() is None
+            report = json.loads(archive.read("report.json"))
+            assert "visual_evidence" in report
+            assert ("semantic_evidence" in report) == bool(options)
+            if options:
+                assert json.loads(archive.read("semantic_raw.json")) == []
+                evidence = json.loads(archive.read("semantic_evidence.json"))
+                assert report["semantic_evidence"] == evidence
+                assert evidence["status"] == "unavailable"
+                assert b"not authorized" in archive.read("semantic_report.md")
+
+
+def test_semantic_state_reset_and_snapshot(ui, capsys):
+    assert "DISABLED" in ui["vision_status"].value
+    captured=[]
+    ui.update(analyze=lambda *a, **kw: captured.append(kw["semantic"]), show=lambda *_: None)
+    ui["vision"].value=True
+    assert ui["vl_tokens"].max==1024 and ui["vl_tokens"].value==512
+    ui["vl_tokens"].value=768
+    assert "ENABLED" in ui["vision_status"].value and "768" in ui["vision_status"].value
+    ui["on_click"](None)
+    old=ui["button"]
+    notebook=Path(__file__).parents[1]/"notebooks/reel_analyzer.ipynb"
+    cell=next(c for c in json.loads(notebook.read_text())["cells"] if c["id"]=="ui")
+    exec("".join(cell["source"]),ui)
+    assert old.disabled and ui["vision_options"]() is None
+    old.click()
+    assert len(captured)==1 and captured[0]["tokens"]==768
+    assert ui["vision_trial"](1024,768)["tokens"]==1024
+    ui["announce"]("base","","hi",False,None,None)
+    assert "DISABLED" in capsys.readouterr().out
+
+
+def test_t4_defaults_match_engine_and_remain_configurable(ui):
+    from reel_mcp.semantic import configure
+
+    assert ui["vision_options"]() is None
+    ui["vision"].value = True
+    for settings in ({}, ui["vision_options"](), ui["vision_trial"]()):
+        cfg = configure(settings)
+        assert (cfg["edge"], cfg["tokens"]) == (768, 512)
+        assert (cfg["model"], cfg["device"], cfg["quantization"]) == ("qwen4", "cuda", "none")
+    ui["vl_edge"].value = 512
+    assert configure(ui["vision_options"]())["edge"] == 512
