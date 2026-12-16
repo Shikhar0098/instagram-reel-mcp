@@ -11,6 +11,85 @@ license: mit
 
 # Instagram Reel MCP
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/3a0c0f9b11b1b8f1b97b61db4a17632f57ac06f9/notebooks/reel_analyzer.ipynb)
+
+## Analyze on demand in a private notebook
+
+The [notebook](notebooks/reel_analyzer.ipynb) uses the Python engine from merged commit
+`1fcdf69`. Downloads require internet access. No API keys, Docker, tunnels or server setup are needed.
+
+1. **Colab** — Open the badge and select a free CPU runtime or an available free NVIDIA GPU.
+   **Kaggle** — Download the linked notebook from GitHub and import it in a private Notebook.
+   Enable Internet in session settings (account verification may be required). Keep inputs and outputs private.
+2. Run all cells once. Setup uses the runtime's Python 3.11+ and FFmpeg, installing missing
+   FFmpeg tools via apt on supported runtimes. The isolated engine environment is reused within the session.
+3. Paste a permitted public Reel URL or select a video. If anonymous retrieval fails, clear
+   the URL and upload a permitted copy. For large files use the Colab Files panel or Kaggle
+   Add Input and paste the runtime path. The final cell also works without widget interaction.
+4. Choose **base** and **Auto**, then click **Analyze**. CUDA requires compatible NVIDIA
+   libraries. GPU inference failures trigger a CPU INT8 retry. For memory pressure use **tiny**
+   and **CPU**. Check Audio for any transcription error. Repeat without rerunning setup.
+5. In Colab, click **report.json**, **report.md** or **analysis.zip** under the results.
+   Alternatively, download files from `reel-reports/<run-id>/` via the runtime file browser.
+   The ZIP includes JPEGs and a full timestamped text transcript when speech is detected.
+   Colab can optionally save reports and cache models under `MyDrive/ReelAnalyzer`.
+   Kaggle uses session storage in `/kaggle/working` by default.
+
+### Check GPU inference on free Colab
+
+1. Open the badge in a new session. Under **Runtime → Change runtime type**, choose a
+   free T4 if offered. Run all cells again after changing hardware.
+2. With **Auto** and **tiny**, analyze a short clip containing speech. Setup lists a
+   candidate GPU and compute type. The worker checks the selected model with five seconds
+   of synthetic audio, VAD off, and consumes the lazy decoder output before printing
+   **CUDA inference passed**. A video without audio skips the check.
+3. Check `audio.device`, `audio.compute_type` and `audio.transcript.available` in JSON.
+   If the worker reports a CUDA error it retries on CPU INT8. Compare with an explicit
+   CPU run. Keep the output message if reporting a failure.
+4. Compare models on the same staged file, using the same spoken language, prompt and
+   controls. Choose **large-v3-turbo** for transcription only. For translation, select
+   another multilingual model. Allow extra time for first downloads.
+
+Setup searches the kernel and isolated Python package directories for installed NVIDIA
+libraries, including cuBLAS 12 and cuDNN 9. It prepends their directories to the
+worker’s existing library path before importing CTranslate2. It never replaces system
+CUDA. Each analysis reloads its model in a disposable process while reusing cached
+weights. `timings_s` in JSON and Markdown covers the final attempt. Model download
+includes the cache check. Report generation measures rendering and frame writes.
+The displayed total also includes startup, retries, ZIP packaging and optional Drive copying.
+
+### Hindi and multilingual transcription
+
+- Try **small** for a first quality comparison with **base**. Try **medium** if memory and
+  runtime allow, or **large-v3** on a capable free GPU. Larger models take longer.
+- Choose Hindi for Hindi speech or Gujarati for Gujarati speech. For mixed languages,
+  compare Auto with the dominant spoken language. Other languages appear by Whisper
+  code and support varies by model. A short initial prompt with names or vocabulary
+  in the intended script can help. Language and prompt choices cannot guarantee
+  correct script, wording or names. Check important passages against the audio.
+- **Transcribe** keeps the original Whisper segments in JSON and a timestamped copy in
+  `transcript.txt`. **Transcribe + translate to English** runs another pass over the audio,
+  adds a separate JSON translation and includes `translation.txt` in the ZIP.
+  Translation can introduce additional errors.
+- Keep VAD on initially. Raise the threshold to reject more background noise or lower
+  it for quiet speech. Beam size trades speed for search breadth. Decoding uses zero
+  temperature and independent windows. The optional repetition guard penalizes repeated
+  tokens and blocks repeated four-token sequences. This can suppress genuine repetitions.
+- Review warnings in Markdown and `segments[].flags` in JSON. Checks cover timing against
+  the shorter of video, extracted audio and the analysis cap, overlapping intervals,
+  repetition, unexpected or mixed scripts and decoder confidence. These are heuristics.
+  Raw text and timestamps are retained even for flagged segments. No gaps are filled.
+  Listen to the original before relying on names, amounts or translations.
+- Progress messages show the current stage and total elapsed time on completion.
+  File uploads are single-use. Select the file again to compare models. URL and path
+  inputs remain editable between runs. Rerun the controls cell after updating the notebook.
+
+The notebook accepts MP4, MOV, M4V, WebM and MKV uploads up to 200 MiB.
+The engine analyzes up to 300 seconds of footage. Each inference attempt has a 15-minute limit.
+Temporary input copies and downloads are removed after analysis. Staged originals, saved
+reports, model caches and notebook outputs remain. Clear sensitive outputs and widget state
+before sharing. Free session duration, accelerator availability and Instagram access vary.
+
 Paste a public Instagram Reel link into Claude or ChatGPT and get a real breakdown of how it's made: key
 frames, every cut and transition, title and overlay animation, pacing, camera motion and the transcript.
 
