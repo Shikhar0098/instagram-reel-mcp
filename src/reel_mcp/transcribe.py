@@ -33,7 +33,7 @@ def _get_model(settings: Settings):
         return _model
 
 
-def transcribe(wav: Path, settings: Settings) -> dict:
+def transcribe(wav: Path, settings: Settings, language: str | None = None) -> dict:
     """Transcript with timestamps. Never raises: failures come back as `available: False`."""
     if not available():
         return {"available": False,
@@ -45,7 +45,7 @@ def transcribe(wav: Path, settings: Settings) -> dict:
         with wave.open(str(wav)) as w:
             pcm = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
         segments, info = model.transcribe(pcm.astype(np.float32) / 32768.0, vad_filter=True, beam_size=1,
-                                          condition_on_previous_text=False)
+                                          condition_on_previous_text=False, language=language)
         segs = []
         for s in segments:
             if s.no_speech_prob > 0.6 and s.avg_logprob < -1.0:
