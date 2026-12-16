@@ -1,6 +1,6 @@
 # Phase 2C.1 · Grounded frame observations
 
-[Open the pinned notebook](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/566ba53b5efef364e5f87df9127434f6467b5fa8/notebooks/reel_analyzer.ipynb) in a private session. Engine revision `c2b887243834a97461373915c0b02c939b2ee1c0`. Vision is **off by default**.
+[Open the pinned notebook](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/d6215440a531965b001109b01c18b16335a3476e/notebooks/reel_analyzer.ipynb) in a private session. Engine revision `8e45f5580331ce0c919c7fb6c592dc7f09143b00`. Vision is **off by default**.
 
 ## Final Phase 2C.1 recommendation
 
@@ -59,7 +59,7 @@ An independent CPU Tesseract English sparse-text check on nine reviewed JPEGs at
 
 ## Free Colab validation
 
-1. Choose **Runtime → Change runtime type → T4 GPU** on the free tier. If unavailable, defer GPU testing. Run all cells. Keep both Drive options off. Use only a permitted public [benchmark Reel](https://www.instagram.com/reel/Dg44iYvNrJS/) or a permitted unmodified upload. Clear the URL before uploading. No key, inbound connection or hosted inference service is needed.
+1. Choose **Runtime → Change runtime type → T4 GPU** on the free tier. If unavailable, defer GPU testing. Run setup, helpers and controls. Keep both Drive options off. Use only a permitted public [benchmark Reel](https://www.instagram.com/reel/Dg44iYvNrJS/) or a permitted unmodified upload. Clear the URL before uploading. No key, inbound connection or hosted inference service is needed.
 2. First run with semantics disabled. Select Auto, Large-v3 Turbo, transcription only, Balanced visual frames, Max 0, quality and event frames enabled and Hindi + English OCR. Verify the existing ZIP, transcript, CUDA check, 50 shots and 60 frames on the original 88 s source. Source changes can change results. The earlier user-measured T4 baseline was 8.819 s transcription, 25.001 s OCR and 91.2 s total with download.
 3. Expand **Semantic visual analysis**. Enable it, choose Qwen3-VL 4B, CUDA FP16, Native, Quick, Max 2, 768 edge, 512 tokens, Session and 1200 seconds for a cold download. Leave pairs, context and experiments off. Re-select an upload for every run. Click **Analyze**. Check free disk first, preferably 12 GB beyond technical outputs. Expect a single selected model download. Check the GPU name, memory samples, initialization and synthetic response. The white image has a red square left of a blue circle above REEL 42. Score content separately from successful generation and JSON parsing.
 4. Save analysis.zip privately. Check all three semantic files and the two main reports. Confirm the worker exited and compare GPU free memory before and after. Repeat with **Fixed Reel benchmark** on. This replaces the primary budget with exactly ten timestamps, fails visibly if they are missing and should hit the cache. Record every attempt including failures. Keep 512 tokens for the fixed benchmark. Use identical settings and timestamps across candidates. SmolVLM2 500M may fail at the probe. Keep that result.
@@ -144,4 +144,4 @@ A separate adjacent f033/f034 pair and the original first 20-frame contact sheet
 
 ## Regression boundary
 
-138 tests passed including the previous 137, real FFmpeg and notebook archive checks. The separate ipywidgets 8 notebook run passed 16 tests. Error paths including GPU failures use mocks. Browser analysis, MCP discovery and invocation and unauthorized requests were checked on the existing loopback container. No fresh Docker build was attempted with about 219 MiB free. No production dependency, authentication or hosting changes. Private notebook testing only. Storytelling, recreation and cross-modal synthesis remain out of scope.
+138 tests passed including the previous 137, real FFmpeg and notebook archive checks. The separate ipywidgets 8 notebook run passed 16 tests. Error paths including GPU failures use mocks. Browser analysis, MCP discovery and invocation and unauthorized requests were checked on the existing loopback container. No fresh Docker build was attempted with about 219 MiB free. No production dependency, authentication or hosting changes. Private notebook testing only. For the subsequent integrated workflow see [complete analysis](complete-analysis.md).

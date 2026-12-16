@@ -11,21 +11,28 @@ license: mit
 
 # Instagram Reel MCP
 
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/566ba53b5efef364e5f87df9127434f6467b5fa8/notebooks/reel_analyzer.ipynb)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/d6215440a531965b001109b01c18b16335a3476e/notebooks/reel_analyzer.ipynb)
+
+## Complete analysis in one Colab session
+
+For the consolidated check, select a free T4, run setup, helpers and controls, then run the last
+**Run Full Validation** cell once. Download **validation.zip**. For ordinary use stop at the
+Analyze controls. The optional vision stage starts off. Session caching includes private media.
+See [cache controls, the 19-section report and validation guide](docs/complete-analysis.md).
 
 ## Analyze on demand in a private notebook
 
 The [notebook](notebooks/reel_analyzer.ipynb) uses the Python engine from pinned commit
-`c2b8872`. Downloads require internet access. No API keys, Docker, tunnels or server setup are needed.
+`8e45f55`. Downloads require internet access. No API keys, Docker, tunnels or server setup are needed.
 
 1. **Colab** — Open the badge and select a free CPU runtime or an available free NVIDIA GPU.
    **Kaggle** — Download the linked notebook from GitHub and import it in a private Notebook.
    Enable Internet in session settings (account verification may be required). Keep inputs and outputs private.
-2. Run all cells once. Setup uses the runtime's Python 3.11+ and FFmpeg, installing missing
+2. Run the setup, helpers and controls once. Setup uses the runtime's Python 3.11+ and FFmpeg, installing missing
    FFmpeg tools via apt on supported runtimes. The isolated engine environment is reused within the session.
 3. Paste a permitted public Reel URL or select a video. If anonymous retrieval fails, clear
    the URL and upload a permitted copy. For large files use the Colab Files panel or Kaggle
-   Add Input and paste the runtime path. The final cell also works without widget interaction.
+   Add Input and paste the runtime path. The optional example cell works without widget interaction.
 4. Choose **base** and **Auto**, then click **Analyze**. CUDA requires compatible NVIDIA
    libraries. GPU inference failures trigger a CPU INT8 retry. For memory pressure use **tiny**
    and **CPU**. Check Audio for any transcription error. Repeat without rerunning setup.
@@ -59,7 +66,7 @@ cover budgets, caching, output files, failure recovery and the fixed ten-frame c
 ### Check GPU inference on free Colab
 
 1. Open the badge in a new session. Under **Runtime → Change runtime type**, choose a
-   free T4 if offered. Run all cells again after changing hardware.
+   free T4 if offered. Rerun setup, helpers and controls after changing hardware.
 2. With **Auto** and **tiny**, analyze a short clip containing speech. Setup lists a
    candidate GPU and compute type. The worker checks the selected model with five seconds
    of synthetic audio, VAD off, and consumes the lazy decoder output before printing
