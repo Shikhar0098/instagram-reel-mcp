@@ -39,16 +39,18 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 RUN --mount=type=secret,id=ca,mode=0444,target=/etc/ssl/certs/ca-certificates.crt \
-    pip install --no-cache-dir pip==26.3.1 uv==0.13.9 && uv sync --system-certs --locked --no-dev --extra transcribe --no-editable --no-cache && pip uninstall -y uv pip
-COPY --from=media /opt/media /opt/media
-RUN echo /opt/media/lib > /etc/ld.so.conf.d/media.conf && ldconfig && /opt/media/bin/ffmpeg -version && /opt/media/bin/ffprobe -version
-COPY --from=ui /usr/local/bin/node /usr/local/bin/node
-COPY --from=ui /ui /app/ui
+    pip install --no-cache-dir pip==26.3.1 uv==0.13.9 && uv sync --system-certs --locked --no-dev --extra transcribe --extra jobs --no-editable --no-cache && pip uninstall -y uv pip
+RUN --mount=from=media,source=/opt/media,target=/mnt/media \
+    --mount=from=ui,source=/usr/local/bin,target=/mnt/bin \
+    --mount=from=ui,source=/ui,target=/mnt/ui \
+    cp -a /mnt/media /opt/media && cp /mnt/bin/node /usr/local/bin/ && cp -a /mnt/ui /app/ui && \
+    echo /opt/media/lib > /etc/ld.so.conf.d/media.conf && ldconfig && \
+    /opt/media/bin/ffmpeg -version && /opt/media/bin/ffprobe -version && node --version
 ENV PATH="/app/.venv/bin:/opt/media/bin:$PATH" REEL_HOST=0.0.0.0 REEL_PORT=7860 REEL_DATA_DIR=/home/app/media \
     HF_HOME=/home/app/models REEL_WHISPER_MODEL=base REEL_WHISPER_DEVICE=cpu REEL_WHISPER_COMPUTE_TYPE=int8 \
     HF_HUB_DISABLE_XET=1 REEL_HOSTED=1 REEL_WITH_UI=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1
 USER app
 EXPOSE 7860
-HEALTHCHECK --start-period=180s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/healthz', timeout=3)"
+HEALTHCHECK --interval=15s --start-period=25s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/healthz', timeout=3)"
 ENTRYPOINT ["tini","-g","--"]
 CMD ["python","-m","reel_mcp","serve"]
