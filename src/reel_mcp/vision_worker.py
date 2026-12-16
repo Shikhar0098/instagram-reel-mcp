@@ -10,9 +10,9 @@ from pathlib import Path
 from PIL import Image
 
 if __package__:
-    from .vision_protocol import fixture, parse, prompt
+    from .vision_protocol import fixture, inspect_response, prompt
 else:
-    from vision_protocol import fixture, parse, prompt
+    from vision_protocol import fixture, inspect_response, prompt
 
 GIB = 1024**3
 
@@ -45,6 +45,13 @@ def emit(event, **data):
     print(json.dumps(dict(event=event, **data), ensure_ascii=False), flush=True)
 
 
+def termination(ids, eos, limit):
+    stops = eos if isinstance(eos, (list, tuple)) else [eos]
+    if ids and ids[-1] in stops:
+        return "eos"
+    return "length" if len(ids) >= limit else "other"
+
+
 class Runner:
     def __init__(self, weights, model_key, device, quant):
         import torch
@@ -69,6 +76,7 @@ class Runner:
             torch.set_num_threads(min(4, os.cpu_count() or 1))
         dtype = torch.float16 if device == "cuda" else torch.float32
         common = {"local_files_only": True, "trust_remote_code": False}
+        start = time.monotonic()
         self.processor = AutoProcessor.from_pretrained(weights, **common)
         if self.smol:
             self.processor.image_processor.do_image_splitting = False
@@ -85,6 +93,8 @@ class Runner:
                 bnb_4bit_compute_dtype=torch.float16,
                 llm_int8_skip_modules=["visual", "lm_head"],
             )
+        self.processor_s = round(time.monotonic() - start, 3)
+        start = time.monotonic()
         self.model = AutoModelForImageTextToText.from_pretrained(
             weights,
             dtype=dtype,
@@ -94,16 +104,17 @@ class Runner:
             **common,
             **kwargs,
         ).eval()
+        self.weights_s = round(time.monotonic() - start, 3)
         if quant == "nf4" and not getattr(self.model, "is_loaded_in_4bit", False):
             raise RuntimeError("4-bit load could not be verified")
 
-    def infer(self, images, edge, tokens, context=None, retry=False, video_times=None):
+    def infer(self, images, edge, tokens, context=None, retry=False, video_times=None, retained=()):
         torch = self.torch
         start = time.monotonic()
         pictures, sizes = zip(
             *(prepare(im, min(edge, 512) if self.smol else edge, self.smol) for im in images)
         )
-        question = prompt(context, len(images) > 1, retry)
+        question = prompt(context, len(images) > 1, retry, retained)
         messages = [
             {
                 "role": "user",
@@ -114,7 +125,7 @@ class Runner:
             messages[0]["content"] = [{"type": "video"}, {"type": "text", "text": question}]
         text = self.processor.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
         # For a single bounded retry, prefill syntax only. Never synthesize a value or closing delimiter.
-        prefix = '{"description":"' if retry else ""
+        prefix = '{"description":"' if retry and "description" not in retained else ""
         if video_times:
             import numpy as np
 
@@ -153,11 +164,18 @@ class Runner:
         raw = self.processor.batch_decode(ids, skip_special_tokens=True)[0]
         elapsed = time.monotonic() - start
         start = time.monotonic()
-        valid = parse(prefix + raw) is not None
+        stop = termination(ids[0].tolist(), self.model.generation_config.eos_token_id, tokens)
+        info = inspect_response(prefix + raw, stop == "length")
+        valid = info["valid"] or (
+            "description" in retained and all(e["reason"] == "required" for e in info["errors"])
+        )
         if self.device == "cuda" and torch.cuda.max_memory_reserved() > self.ceiling:
             raise RuntimeError("GPU out of memory budget")
         return dict(
             raw=raw,
+            termination_reason=stop,
+            truncated=stop == "length",
+            token_limit=tokens,
             syntax_prefix=prefix,
             valid=valid,
             input_tokens=n,
@@ -198,9 +216,10 @@ def process(runner, plan):
             images = [sheet]
         accepted = False
         reason = ""
+        retained = []
         for attempt in range(2):
-            edge = min(cfg["edge"], 384) if attempt else cfg["edge"]
-            tokens = min(cfg["tokens"], 160) if attempt else cfg["tokens"]
+            edge = min(cfg["edge"], 384) if "OOM" in reason else cfg["edge"]
+            tokens = min(cfg["tokens"], 160) if "OOM" in reason else cfg["tokens"]
             try:
                 result = runner.infer(
                     images,
@@ -209,8 +228,12 @@ def process(runner, plan):
                     job.get("context"),
                     bool(attempt),
                     job.get("times") if job["kind"] == "video" else None,
+                    retained,
                 )
                 emit("generation", job=i, attempt=attempt, **result)
+                retained = list(
+                    inspect_response(result["syntax_prefix"] + result["raw"], result["truncated"])["fields"]
+                )
                 accepted = result["valid"]
                 if accepted:
                     break
@@ -236,7 +259,13 @@ def main():
     start = time.monotonic()
     emit("before_init", torch_version=torch.__version__, **memory(torch))
     runner = Runner(plan["weights"], cfg["model"], cfg["device"], cfg["quantization"])
-    emit("initialized", initialization_s=round(time.monotonic() - start, 3), **memory(torch))
+    emit(
+        "initialized",
+        processor_s=runner.processor_s,
+        weights_s=runner.weights_s,
+        initialization_s=round(time.monotonic() - start, 3),
+        **memory(torch),
+    )
     process(runner, plan)
 
 

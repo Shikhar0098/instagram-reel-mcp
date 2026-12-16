@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import jsonschema
 
-from .vision_protocol import MODELS, PAYLOAD, parse
+from .vision_protocol import MODELS, PAYLOAD, inspect_response, materialize
 
 BUDGET = {"Quick": 12, "Balanced": 24, "Detailed": 48}
 # Exact review instants, not indices into an arbitrary user's report.
@@ -24,7 +25,7 @@ DEFAULTS = {
     "mode": "Quick",
     "budget": 0,
     "edge": 512,
-    "tokens": 256,
+    "tokens": 512,
     "device": "cuda",
     "quantization": "none",
     "context": False,
@@ -51,7 +52,7 @@ def configure(values):
     if set(values) - DEFAULTS.keys():
         raise ValueError("Unknown semantic option")
     cfg = {**DEFAULTS, **values}
-    for key, lo, hi in (("budget", 0, 48), ("edge", 256, 768), ("tokens", 64, 512), ("timeout", 60, 1800)):
+    for key, lo, hi in (("budget", 0, 48), ("edge", 256, 768), ("tokens", 64, 1024), ("timeout", 60, 1800)):
         if type(cfg[key]) is not int or not lo <= cfg[key] <= hi:
             raise ValueError("Invalid " + key)
     for key, allowed in (
@@ -247,7 +248,12 @@ def observation(v, job, data, number):
     mismatch = bool(
         read
         and data["visible_text"]
-        and any(t.casefold() not in " ".join(read).casefold() for t in data["visible_text"])
+        and any(
+            not any(
+                re.search(r"(?<!\w)" + re.escape(t.strip()) + r"(?!\w)", line, re.IGNORECASE) for line in read
+            )
+            for t in data["visible_text"]
+        )
     )
     return dict(
         id=f"v{number:04}",
@@ -552,7 +558,43 @@ def consume(result, records, jobs, v, event):
         for key in ("generation_s", "preprocessing_s", "validation_s"):
             target = "verification" if not i else key[:-2]
             times[target] = round(times.get(target, 0) + event[key], 4)
-        data = parse(event.get("syntax_prefix", "") + event["raw"])
+        info = inspect_response(event.get("syntax_prefix", "") + event["raw"], event.get("truncated", False))
+        current = records[-1]
+        current["validation"] = info
+        fields = info["fields"]
+        previous = next(
+            (
+                r["validation"]["fields"]
+                for r in reversed(records[:-1])
+                if r["job"] == i and "validation" in r
+            ),
+            {},
+        )
+        if previous:
+            added = [key for key in fields if key not in previous]
+            info["operations"].append(
+                {"action": "keep original and fill gaps", "added": added, "retained": list(previous)}
+            )
+            fields = {**fields, **previous}
+            if "description" in previous and all(e["reason"] == "required" for e in info["errors"]):
+                info["valid"] = True
+                info["errors"].clear()
+        current["nonempty_fields"] = sum(bool(v) for v in fields.values())
+        data = materialize(fields)
+        if not info["valid"]:
+            result["warnings"].append(
+                f"Group {i}, attempt {event['attempt'] + 1} · incomplete or invalid response, see semantic_raw.json"
+            )
+        if not i and not info["valid"]:
+            data = None
+        if data and previous:
+            result["observations"] = [o for o in result["observations"] if o["id"] != f"v{i:04}"]
+            if job["kind"] not in ("visual", "assisted", "probe"):
+                result["experiments"] = [
+                    o
+                    for o in result.get("experiments", [])
+                    if (o["kind"], o["frame_ids"]) != (job["kind"], job["ids"])
+                ]
         if not i:
             result["verification"] = {
                 "generation_completed": bool(event["raw"].strip()),
@@ -566,8 +608,7 @@ def consume(result, records, jobs, v, event):
             )
         elif data:
             result["observations"].append(observation(v, job, data, i))
-        if not data:
-            result["warnings"].append(f"Group {i}, attempt {event['attempt'] + 1} · JSON rejected")
+
     elif kind == "progress":
         label = (
             "Synthetic generation and schema check"
@@ -668,10 +709,23 @@ def run(report, root, cfg, kernel, session, drive=None):
     observations = result["observations"]
     observations.sort(key=lambda o: (o["start_s"], o["id"]))
     result["coverage"] = coverage(v, selected, observations)
-    if observations:
+    latest = {r["job"]: r for r in records if r["job"]}
+    if observations and all(r.get("validation", {}).get("valid") for r in latest.values()):
         result["status"] = (
             "complete" if len(observations) + len(result.get("experiments", [])) == len(jobs) else "partial"
         )
+    elif observations:
+        result["status"] = "partial"
+    first = [r for r in records if r["kind"] == "visual" and r.get("attempt") == 0]
+    result["first_pass"] = {
+        "attempted_groups": len(first),
+        "valid_groups": sum(bool(r.get("validation", {}).get("valid")) for r in first),
+        "length_stops": sum(bool(r.get("truncated")) for r in first),
+        "normalized_groups": sum(
+            bool(r.get("validation", {}).get("valid") and r["validation"]["operations"]) for r in first
+        ),
+        "nonempty_fields_by_group": [r.get("nonempty_fields", 0) for r in first],
+    }
     times["total_before_render"] = round(time.monotonic() - started, 3)
     validate(result, v)
     return result, records
@@ -688,6 +742,11 @@ def render(result):
         ),
         "Fallible model observations. Check original frames. Context can conflict with the image.",
     ]
+    if result.get("first_pass"):
+        first = result["first_pass"]
+        lines.append(
+            f"First pass · {first['valid_groups']}/{first['attempted_groups']} valid groups · {first['normalized_groups']} normalized · {first['length_stops']} length stops"
+        )
     lines.extend(result["warnings"])
     for o in result["observations"]:
         lines.append(

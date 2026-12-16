@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -292,3 +293,90 @@ def test_export_completed_retries(report, tmp_path, monkeypatch):
     s.export(tmp_path, result, raw)
     assert "दुकान" in (tmp_path / "semantic_report.md").read_text()
     assert len(json.loads((tmp_path / "semantic_raw.json").read_text())) == 4
+
+
+def test_colab_257_token_complete_response():
+    import jsonschema
+
+    from reel_mcp.vision_protocol import PAYLOAD, inspect_response
+
+    raw = (Path(__file__).parent / "fixtures/qwen_f001_257.json").read_text().rstrip()
+    original = json.loads(raw)
+    errors = list(jsonschema.Draft202012Validator(PAYLOAD).iter_errors(original))
+    assert [e.json_path for e in errors] == ["$.appearance"]
+    info = inspect_response(raw)
+    assert info["valid"]
+    assert info["fields"] == {**original, "appearance": ["Darkened, stylized"]}
+    assert info["operations"] == [
+        {"field": "appearance", "action": "wrap singleton", "expected": "array", "received": "string"}
+    ]
+
+
+@pytest.mark.parametrize("tokens", [512, 768, 1024])
+def test_vision_limits(tokens):
+    assert s.configure({"tokens": tokens})["tokens"] == tokens
+    assert s.configure({})["tokens"] == 512
+    with pytest.raises(ValueError):
+        s.configure({"tokens": 1025})
+
+
+def test_termination():
+    pytest.importorskip("PIL")
+    from reel_mcp.vision_worker import termination
+
+    assert termination([1, 2], [2, 3], 2) == "eos"
+    assert termination([1, 2], 3, 2) == "length"
+    assert termination([1, 2], 3, 5) == "other"
+
+
+def test_diagnostics():
+    from reel_mcp.vision_protocol import inspect_response
+
+    info = inspect_response('{"description":"scene","objects":["car",42],"colors":"red","appearance":null}')
+    assert info["errors"] == [
+        {"field": "objects[1]", "expected": "string", "received": "integer", "reason": "type"}
+    ]
+    assert info["fields"] == {"description": "scene", "colors": ["red"], "appearance": []}
+    assert "objects" not in info["fields"]
+
+
+def test_repair_without_overwrite(report):
+    from reel_mcp.vision_protocol import inspect_response
+
+    first = '{"description":"store","objects":["sign"],"visible_text":["₹5,00'
+    assert not inspect_response(first)["fields"]
+    fields = inspect_response(first, True)["fields"]
+    assert fields == {"description": "store", "objects": ["sign"]}
+    records = []
+    result = {"resources": {}, "observations": [], "warnings": [], "timings_s": {}}
+    jobs = [{"kind": "visual", "ids": ["f0"]}]
+    for attempt, raw in enumerate([first, '{"description":"other","objects":["chair"],"colors":"green"}']):
+        s.consume(
+            result,
+            records,
+            jobs,
+            report["visual_evidence"],
+            {
+                "event": "generation",
+                "job": 1,
+                "attempt": attempt,
+                "raw": raw,
+                "truncated": not attempt,
+                "preprocessing_s": 0,
+                "generation_s": 0,
+                "validation_s": 0,
+            },
+        )
+    (obs,) = result["observations"]
+    assert obs["description"] == "store" and obs["objects"] == ["sign"]
+    assert obs["colors"] == ["green"] and obs["visible_text"] == []
+    assert records[0]["raw"] == first and records[1]["validation"]["operations"][-1]["added"] == ["colors"]
+
+
+def test_ocr_number_disagreement(report):
+    v = report["visual_evidence"]
+    v["ocr"]["observations"] = [{"frame_id": "f0", "text": "₹5,00,000"}]
+    data = parse('{"description":"ledger","visible_text":["₹5,00,00"]}')
+    item = s.observation(v, {"ids": ["f0"], "kind": "visual"}, data, 1)
+    assert item["possible_text_disagreement"] and item["visible_text"] == ["₹5,00,00"]
+    assert v["ocr"]["observations"][0]["text"] == "₹5,00,000"

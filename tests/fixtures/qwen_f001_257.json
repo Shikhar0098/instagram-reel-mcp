@@ -1,0 +1,39 @@
+{
+  "description": "A darkened cartoon-style building with a sign reading 'ATEL BANQUET HALL' is flanked by trees and two cars on a road.",
+  "setting": "Night",
+  "composition": "Centered building with foreground vehicles and trees",
+  "lighting": "Dim, low-light",
+  "style": "Cartoon",
+  "characters": [],
+  "appearance": "Darkened, stylized",
+  "objects": [
+    "Building",
+    "Cars",
+    "Trees",
+    "Sign"
+  ],
+  "actions": [],
+  "spatial_relations": [
+    "Cars on road in front of building",
+    "Trees on either side of building",
+    "Sign on building facade"
+  ],
+  "colors": [
+    "Dark purple sky",
+    "Beige building",
+    "Red car",
+    "Blue car",
+    "Green trees"
+  ],
+  "graphics": [
+    "Grid windows on building",
+    "Road markings",
+    "Tree silhouettes"
+  ],
+  "visible_text": [
+    "ATEL BANQUET HALL"
+  ],
+  "possible_changes": [],
+  "interpretations": [],
+  "uncertainties": []
+}
