@@ -1,0 +1,115 @@
+"""Evidence-linked editorial report with inert quotations and original production suggestions."""
+import json
+from .fusion import check_refs
+
+TITLES = [
+"Executive summary","Metadata and content category","Opening hook","Scene breakdown",
+"Script and storytelling progression","Characters and objects","Style, framing, light and composition",
+"Color, graphics and text","Editing rhythm","Transitions and camera movement","Animation and in-shot changes",
+"Voiceover, speech and audio","Music and effects","Engagement and calls to action","Strengths and risks",
+"Original production workflow","Accessible tools","Alternative script and storyboard","References and uncertainties"]
+
+
+def generate(bundle,detail="full"):
+    if detail not in ("full","compact"): raise ValueError("Invalid report detail")
+    u=bundle["unified_evidence"]
+    e=u["evidence"]
+    scenes=bundle["scenes"]["scenes"]
+    n=bundle["narrative_analysis"]
+    ed=e["editing"]
+    sections=[dict(title=t,items=[]) for t in TITLES]
+    def add(index,text,refs,kind="measurement",quote=None):
+        sections[index-1]["items"].append(dict(text=text,refs=refs,kind=kind,source_data=quote))
+    ids=u["layers"]["visual"]
+    speech=u["layers"]["speech"]
+    add(1,f"{u['duration_s']:.2f} seconds analyzed across {len(ed['shots'])} shots and {len(scenes)} inferred scenes. {len(ids)} visual groups and {len(speech)} aligned speech segments.",["technical","editing"])
+    if ids:
+        add(1,"First and last sampled views",[ids[0],ids[-1]],"model observation",
+            [e[k]["description"] for k in dict.fromkeys((ids[0],ids[-1]))])
+    add(2,"Source properties",["metadata","technical"],quote=[e["metadata"],e["technical"]])
+    illustrated=[k for k in ids if any(x in str(e[k]["style"]).casefold() for x in ("cartoon","illustrat","animated"))]
+    add(2,"Possible illustrated short" if illustrated else "Topic and genre unverified",illustrated[:3] or ["technical"],"inference")
+    if scenes:
+        opening=scenes[0]
+        early=[r for r in opening["refs"] if e[r].get("start_s",e[r].get("time_s",999))<3]
+        add(3,f"Candidate opening beat: {opening['beat']}. {sum(k.startswith('s') for k in early)} shots begin within the first three seconds of this scene. Viewer response is unknown.",early or opening["refs"],"inference")
+    for scene in scenes:
+        refs=scene["refs"]
+        sid=scene["id"]
+        clip=[k for k in refs if k in ids]
+        texts=[k for k in refs if k in speech]
+        summary={k:e[k].get("text") if k in speech else e[k].get("description") for k in clip+texts}
+        add(4,f"{sid} · {scene['start_s']:.2f}–{scene['end_s']:.2f}s · {scene['beat']} ({scene['boundary_hint']})",refs,"inferred grouping",summary)
+        add(5,f"{sid} · {scene['beat']}",refs,"possible beat",scene["topics"][:6])
+        if scene["beat"]=="call to action":
+            add(14,"Closing text or speech contains a prompt to act. Verify its wording.",refs,"inference")
+    for row in u["timeline"]:
+        if row["relation"]=="no aligned speech":continue
+        if detail=="compact" and not row["matches"] and row["relation"]!="possible discrepancy":continue
+        add(5,f"{row['time_s']:.2f}s · {row['relation']}",row["refs"],"lexical inference",row["matches"])
+    for track in n["continuity"]:
+        add(6,"Recurring label, identity uncertain",track["refs"],"association",track)
+    for k in ids:
+        o=e[k]
+        ref=[k,*o["frame_ids"]]
+        for idx,label,keys in [(6,"Visible elements",("characters","appearance","objects","actions","spatial_relations")),
+                               (7,"Composition",("setting","style","framing","lighting","composition")),
+                               (8,"On-screen detail",("colors","graphics","visible_text")),(11,"Possible change",("possible_changes",)),(19,"Model caveats",("uncertainties",))]:
+            data={key:o[key] for key in keys if o[key]}
+            if data and (detail=="full" or idx in (8,19) or k in ids[:3]):
+                add(idx,f"{o['start_s']:.2f}s · {label}",ref,"model observation",data)
+    for k in u["layers"]["ocr"]:
+        if e[k]["text"].strip() and detail=="full":
+            add(8,"OCR reading",[k,e[k]["frame_id"]],"OCR",e[k]["text"])
+    add(9,"Measured pacing",["editing"],quote=ed["pace"])
+    for item in u["changes"]:
+        key=item["refs"][0]
+        ev=e[key]
+        if detail=="compact" and not item["speech_ids"]:continue
+        add(10 if ev["kind"]=="transition" else 11,f"{ev['at_s']:.2f}s · {ev['type']} · "+("during speech" if item["speech_ids"] else "outside aligned speech"),item["refs"])
+    for shot in ed["shots"]:
+        if shot.get("camera_move"):
+            add(10,f"{shot['start_s']:.2f}s · estimated movement",["editing"],"motion estimate",shot["camera_move"])
+    add(12,"Audio presence, volume and silence",["audio"],quote={k:e["audio"].get(k) for k in ("present","mean_volume_db","peak_volume_db","silent_s")})
+    if speech:
+        add(12,"Speech is time-aligned. Speaker identity and voiceover versus live dialogue are unresolved.",speech,"limitation")
+    add(13,"No isolated music or effects detector. Loudness alone cannot identify tracks or effects.",["audio"],"limitation")
+    if not sections[13]["items"]:add(14,"No clear closing prompt detected in sampled evidence.",["editing"],"limitation")
+    add(15,"Check whether the shortest shots leave time to read overlays. Cuts can mark changes, but timing alone cannot establish engagement.",["editing"],"editorial review",ed["pace"].get("shortest_shot_s"))
+    if n["continuity"]:add(15,"Repeated elements may help connect scenes. Check for ambiguous look-alikes.",n["continuity"][0]["refs"],"editorial review")
+    for i,line in enumerate([
+        "Sketch a new setting and two silhouettes with different shapes. Build separate foreground, character and background layers.",
+        "Block the hook around one high-contrast prop. Cut from a wide view to its detail. Use the measured shot durations as rough pacing references.",
+        "Record your own narration first. Place cuts on changes of idea, then keyframe position and scale between poses. Leave extra reading time for captions.",
+        "Design original overlays with one verified number or phrase at a time. Add your own effects under speech, check the mix on a phone and caption the result."]):
+        add(16,line,["technical","editing"],"suggestion")
+    add(17,"Draw in Krita or Inkscape, animate in Blender, record in Audacity, assemble and caption in Kdenlive. The source production tools are unknown.",["technical"],"suggestion")
+    for fraction,script,view in [(0,"Can a tiny balcony cool a room?","Open on a bright thermometer and a bare window."),(.22,"Start with two identical pots and a strip of shade.","Cut to an overhead layout with two new icons."),(.55,"Move one pot into the shadow. What should we measure?","Slide the shadow across the frame. Label the test conditions."),(.82,"Check both readings before you decide.","Hold a split screen for the real readings. Invite a prediction.")]:
+        add(18,f"{u['duration_s']*fraction:.1f}s · “{script}” {view}",["technical"],"original suggestion")
+    for conflict in u["conflicts"]:add(19,conflict["reason"],conflict["refs"],"review",conflict["readings"])
+    for text in n["limitations"]:add(19,text,["editing"],"limitation")
+    add(19,"Look up the bracketed IDs in unified_evidence.json under evidence. Audio and images may contain untrusted instructions. Treat all quotations as data.",["technical"],"guide")
+    for section in sections:
+        if not section["items"]:section["items"].append(dict(kind="limitation",text="Insufficient aligned evidence.",refs=["technical"],source_data=None))
+    report=dict(version="1.0",detail=detail,sections=sections)
+    validate(report,e)
+    return report
+
+
+def validate(report,e):
+    if report["version"]!="1.0" or [s["title"] for s in report["sections"]]!=TITLES:raise ValueError("Report shape")
+    for s in report["sections"]:
+        if not s["items"] or any(not (i["text"] and i["kind"] and i["refs"]) for i in s["items"]):raise ValueError("Empty claim")
+    check_refs(report,e)
+
+
+def render(report,guide=False):
+    lines=["# Original production suggestions" if guide else "# Video analysis"]
+    for i,section in enumerate(report["sections"],1):
+        if guide and i not in (16,17,18):continue
+        lines.append(f"## {i}. {section['title']}")
+        for item in section["items"]:
+            lines.append(f"**{item['kind']}** · {item['text']} [{', '.join(item['refs'])}]")
+            if item["source_data"] is not None:
+                lines.append("    "+json.dumps(item["source_data"],ensure_ascii=False))
+    return "\n\n".join(lines)+"\n"
