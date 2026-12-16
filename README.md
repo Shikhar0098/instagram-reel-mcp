@@ -11,12 +11,12 @@ license: mit
 
 # Instagram Reel MCP
 
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/49076d52a671f0418fbe6dc9db00910538fd3d7f/notebooks/reel_analyzer.ipynb)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Shikhar0098/instagram-reel-mcp/blob/566ba53b5efef364e5f87df9127434f6467b5fa8/notebooks/reel_analyzer.ipynb)
 
 ## Analyze on demand in a private notebook
 
 The [notebook](notebooks/reel_analyzer.ipynb) uses the Python engine from pinned commit
-`21fe8c7`. Downloads require internet access. No API keys, Docker, tunnels or server setup are needed.
+`c2b8872`. Downloads require internet access. No API keys, Docker, tunnels or server setup are needed.
 
 1. **Colab** — Open the badge and select a free CPU runtime or an available free NVIDIA GPU.
    **Kaggle** — Download the linked notebook from GitHub and import it in a private Notebook.
@@ -50,10 +50,10 @@ The browser and MCP keep their existing frame budgets.
 ### Optional semantic visual analysis
 
 In the notebook, expand **Semantic visual analysis**. It starts off. For the first free T4
-trial use Qwen3-VL 4B, CUDA FP16, Native, Quick, Max 2, 512 tokens and 512 px. Allow about 10 GB of free
+trial use Qwen3-VL 4B, CUDA FP16, Native, Quick, Max 2, 512 tokens and 768 px. Allow about 10 GB of free
 disk for this model. Check the synthetic answer and source frames before relying on
-descriptions. CPU tests showed incorrect numbers even in valid JSON. Native FP16 worked on the original T4 trial. The revised prompt and NF4 still need
-validation. The [model review and Colab procedure](docs/semantic-analysis.md)
+descriptions. CPU tests showed incorrect numbers even in valid JSON. Both tested resolutions produced ten final observations on the benchmark Reel.
+NF4 remains experimental. The [model review and Colab procedure](docs/semantic-analysis.md)
 cover budgets, caching, output files, failure recovery and the fixed ten-frame comparison.
 
 ### Check GPU inference on free Colab
